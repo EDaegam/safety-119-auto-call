@@ -1,0 +1,24 @@
+name: 담당 폴더 확인
+on: pull_request
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 김대원 폴더 변경 여부
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$AUTHOR" = "EDaegam" ]; then echo "김대원 PR: 확인 생략"; exit 0; fi
+          BAD=$(git diff --name-only "$BASE...$HEAD" | grep -E '^(frontend/|\.github/)' || true)
+          if [ -n "$BAD" ]; then
+            echo "::error::김대원 담당 파일은 바꿀 수 없습니다. 필요하면 김대원에게 요청하세요."
+            echo "$BAD"
+            exit 1
+          fi
+          echo "OK: 김대원 담당 파일 변경 없음"

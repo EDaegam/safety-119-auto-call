@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# 원본 데이터 (각자 받아서 data/raw/에 둠)
+data/raw/*
+!data/raw/.gitkeep
+
+# 모델 가중치·학습 결과
+*.pt
+*.pth
+*.onnx
+*.joblib
+*.pkl
+runs/
+
+# 웹 프론트엔드
+node_modules/
+dist/
+
+# 환경 변수·OS·IDE
+.env
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

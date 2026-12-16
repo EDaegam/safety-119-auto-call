@@ -1,0 +1,8 @@
+# 담당 폴더를 바꾸는 PR이 올라오면 담당자에게 리뷰가 자동 요청됨
+/frontend/    @EDaegam
+/.github/     @EDaegam
+
+/model/       @a77528221-alt
+
+/backend/     @Seol-hye
+/simulator/   @Seol-hye
