@@ -2,13 +2,13 @@
 
 12/24 1차 시연용 API입니다. 담당: 이설혜
 
-> **확정 전 항목** (12/22 모델 발표 후 수정)
-> - `sensor`의 실제 키 이름
-> - 판정 기준값 `0.8` / `0.5`
-> - `sensor_score`와 `image_score`를 `fire_score`로 합치는 방법
-> - `boxes` 좌표 형식
+> **확정 전 항목**
+> - 판정 규칙 (2장): 12/21 예나님 제안입니다. 팀 확인이 필요합니다.
+> - 첫 기록 처리: 감지기의 첫 기록이라 직전 값이 없을 때 `prev`, `diff`, `gap_min`, `max3`를 어떻게 채우는지 (학습 때 방식과 맞춰야 함)
+> - 값 단위: 시뮬레이터가 원래 값을 보내고 서버가 `× 0.1`을 하는지 (현재 문서는 이 방식)
+> - SHAP: 센서 모델에서 아직 만들지 않았습니다. 만들기 전까지 `shap`은 `null`입니다.
 >
-> 그 전까지는 가짜 모델(`model_version: "stub-0.1"`)이 이 문서의 형식대로 값을 돌려줍니다.
+> 센서 모델 파일(`sensor_model_xgb.json`)이 준비되기 전까지는 가짜 센서 모델이 이 문서의 형식대로 값을 돌려줍니다.
 
 ---
 
@@ -35,15 +35,26 @@
 
 ---
 
-## 2. 값 정의
+## 2. 판정 방식
+
+모델 두 개의 결과를 합쳐 판정합니다.
+
+| 모델 | 입력 | 출력 | 이상 기준 |
+| :--- | :--- | :--- | :--- |
+| 이미지 모델 (YOLO26n, `fire5_weld_ft10`) | CCTV 사진 | 박스별 확신도 | `image_score`: 박스 확신도 중 최댓값 |
+| 센서 모델 (XGBoost) | 센서 특성 6개 | 화재 확률 | `sensor_score >= 0.5`이면 `sensor_abnormal: true` |
 
 ### 판정 (`decision`)
 
-| 값 | 뜻 | 기준 (임시) |
-| :--- | :--- | :--- |
-| `REPORT` | 즉시 신고 | `fire_score >= 0.8` |
-| `REVIEW` | 사람 확인 | `0.5 <= fire_score < 0.8` |
-| `NORMAL` | 정상 | `fire_score < 0.5` |
+이미지와 센서 중 하나라도 이상하면 최소 `REVIEW`입니다.
+
+| `image_score` | 센서 | 판정 | 이유 |
+| :--- | :--- | :--- | :--- |
+| 0.5 이상 | 이상 | `REPORT` (즉시 신고) | 두 근거가 모두 화재를 가리킴 |
+| 0.5 이상 | 정상 | `REVIEW` (사람 확인) | 화재 초기에는 연기가 감지기에 닿기 전에 카메라가 먼저 볼 수 있음 |
+| 0.15 이상 0.5 미만 | 이상 / 정상 | `REVIEW` | 카메라 확신이 낮음 |
+| 0.15 미만 | 이상 | `REVIEW` | 카메라가 못 보는 곳(기계 뒤, 천장)의 화재일 수 있음. 센서는 용접 불똥에도 울리므로 즉시 신고는 하지 않음 |
+| 0.15 미만 | 정상 | `NORMAL` | |
 
 ### 이벤트 상태 (`status`)
 
@@ -65,13 +76,41 @@
 | `DISMISSED` | 관리자 오탐 처리 |
 | `RECEIVED` | 모의 119 접수 완료 |
 
+### 박스 라벨 (`label`)
+
+| `class_id` | `label` | 뜻 | 기준 (화면에서 차지하는 넓이) |
+| :--- | :--- | :--- | :--- |
+| 0 | `smoke` | 연기 | 연기 박스 |
+| 1 | `fire` | 불꽃 | 5% 미만 |
+| 2 | `fire_large` | 큰 불꽃 | 5% 이상 20% 미만 |
+| 3 | `fire_xlarge` | 더 큰 불꽃 | 20% 이상 |
+
+확신도 0.15 미만인 박스는 응답에 넣지 않습니다.
+
 ---
 
-## 3. 엔드포인트 요약
+## 3. 센서 값 처리
+
+센서 모델은 특성 6개를 입력으로 받습니다. 이 중 4개는 **같은 감지기의 이전 기록**이 있어야 계산됩니다. 그래서 시뮬레이터는 측정값 하나만 보내고, **서버가 감지기별 기록을 DB에 저장해 6개를 계산**합니다.
+
+| 키 | 뜻 | 단위 | 계산 |
+| :--- | :--- | :--- | :--- |
+| `val` | 현재 센서 값 | 온도는 °C, 연기는 % | 원래 값 × 0.1 |
+| `is_smoke` | 연기 감지기면 1, 온도 감지기면 0 | - | `sensor_type`으로 결정 |
+| `prev` | 같은 감지기의 직전 값 | 위와 같음 | DB에서 조회 |
+| `diff` | `val - prev` (얼마나 올랐나) | 위와 같음 | |
+| `gap_min` | 직전 기록과의 시간 차이 | 분 | DB에서 조회 |
+| `max3` | 같은 감지기의 최근 3개 값 중 최댓값 | 위와 같음 | DB에서 조회 (현재 값 포함) |
+
+모델에는 위 순서대로 넣습니다.
+
+---
+
+## 4. 엔드포인트 요약
 
 | 메서드 | 주소 | 호출하는 쪽 | 하는 일 |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/events` | 시뮬레이터 | 센서 값과 사진을 보내고 판정을 받음 |
+| `POST` | `/api/events` | 시뮬레이터 | 센서 측정값과 사진을 보내고 판정을 받음 |
 | `GET` | `/api/events` | 관리자 화면 | 이벤트 목록 |
 | `GET` | `/api/events/{id}` | 관리자 화면 | 이벤트 상세와 판정 근거 |
 | `GET` | `/api/events/{id}/image` | 관리자 화면 | 원본 사진 |
@@ -82,24 +121,20 @@
 
 ---
 
-## 4. 엔드포인트 상세
+## 5. 엔드포인트 상세
 
 ### `POST /api/events`
 
-시뮬레이터가 센서 기록 1줄과 사진 1장을 보냅니다. 형식은 `multipart/form-data`입니다.
+시뮬레이터가 센서 측정값 1개와 사진 1장을 보냅니다. 형식은 `multipart/form-data`입니다.
 
 | 필드 | 형식 | 필수 | 내용 |
 | :--- | :--- | :--- | :--- |
-| `sensor` | 문자열 (JSON) | O | 센서 값. 키는 모델 입력 컬럼과 같게 맞춤 |
+| `detector_id` | 문자열 | O | 감지기 ID. 같은 감지기의 이전 기록을 찾는 데 씀 |
+| `sensor_type` | 문자열 | O | `smoke` (연기 감지기) 또는 `heat` (온도 감지기) |
+| `value` | 숫자 | O | 원래 측정값 (서버가 × 0.1 해서 `val`로 씀) |
+| `measured_at` | 문자열 | O | 측정 시각 |
 | `image` | 파일 | O | jpg 또는 png |
 | `zone_id` | 문자열 | O | 구역. 예: `"A동-3층"` |
-| `captured_at` | 문자열 | O | 측정 시각 |
-
-`sensor` 예시:
-
-```json
-{ "temperature": 58.2, "humidity": 21.0, "smoke": 0.41, "co": 35 }
-```
 
 응답: `201 Created`. 본문은 `GET /api/events/{id}`와 같은 이벤트 객체입니다.
 
@@ -120,9 +155,11 @@
   {
     "id": 12,
     "zone_id": "A동-3층",
-    "captured_at": "2026-12-24T14:03:21+09:00",
+    "detector_id": "SD-0301",
+    "measured_at": "2026-12-24T14:03:21+09:00",
     "decision": "REPORT",
-    "fire_score": 0.91,
+    "image_score": 0.62,
+    "sensor_abnormal": true,
     "status": "WAITING",
     "receipt_no": null
   }
@@ -137,32 +174,43 @@
 {
   "id": 12,
   "zone_id": "A동-3층",
-  "captured_at": "2026-12-24T14:03:21+09:00",
+  "measured_at": "2026-12-24T14:03:21+09:00",
   "received_at": "2026-12-24T14:03:22+09:00",
-  "sensor": { "temperature": 58.2, "humidity": 21.0, "smoke": 0.41, "co": 35 },
+  "sensor": {
+    "detector_id": "SD-0301",
+    "sensor_type": "smoke",
+    "value": 152,
+    "features": { "val": 15.2, "is_smoke": 1, "prev": 3.1, "diff": 12.1, "gap_min": 1.0, "max3": 15.2 }
+  },
   "image_url": "/api/events/12/image",
   "status": "WAITING",
   "judgment": {
     "decision": "REPORT",
-    "fire_score": 0.91,
-    "sensor_score": 0.87,
-    "image_score": 0.94,
-    "shap": [
-      { "feature": "temperature", "value": 58.2, "contribution": 0.31 },
-      { "feature": "smoke", "value": 0.41, "contribution": 0.22 },
-      { "feature": "humidity", "value": 21.0, "contribution": -0.04 }
-    ],
+    "reason": "이미지 확신도 0.62 (0.5 이상), 센서 이상 (확률 0.91)",
+    "image_score": 0.62,
+    "sensor_score": 0.91,
+    "sensor_abnormal": true,
     "boxes": [
-      { "label": "fire", "confidence": 0.88, "x": 120, "y": 80, "w": 60, "h": 90 }
+      { "class_id": 1, "label": "fire", "confidence": 0.62, "x": 120, "y": 80, "w": 60, "h": 90 },
+      { "class_id": 0, "label": "smoke", "confidence": 0.41, "x": 90, "y": 20, "w": 140, "h": 110 }
     ],
-    "model_version": "stub-0.1"
+    "shap": null,
+    "model_version": { "image": "fire5_weld_ft10", "sensor": "stub" }
   },
   "receipt_no": null
 }
 ```
 
-- `shap`: 기여도 절댓값이 큰 순서로 정렬합니다. 그대로 막대 차트로 그리면 됩니다. 양수는 화재 쪽, 음수는 정상 쪽입니다.
-- `boxes`: 원본 사진 기준 픽셀 좌표입니다. `x`, `y`는 왼쪽 위 모서리입니다. 박스가 없으면 빈 배열입니다.
+- `boxes`: 원본 사진 기준 픽셀 좌표입니다. `x`, `y`는 왼쪽 위 모서리입니다. 확신도 0.15 이상인 박스만 넣고, 없으면 빈 배열입니다.
+- `shap`: 센서 모델의 SHAP이 준비되면 아래 형식으로 채웁니다. 그 전에는 `null`입니다. 기여도 절댓값이 큰 순서로 정렬하고, 양수는 화재 쪽, 음수는 정상 쪽입니다.
+
+  ```json
+  [
+    { "feature": "diff", "value": 12.1, "contribution": 0.62 },
+    { "feature": "val", "value": 15.2, "contribution": 0.25 },
+    { "feature": "max3", "value": 15.2, "contribution": 0.08 }
+  ]
+  ```
 
 오류: `404 EVENT_NOT_FOUND`
 
@@ -207,7 +255,7 @@
 요청:
 
 ```json
-{ "operator": "관리자1", "reason": "조리 연기" }
+{ "operator": "관리자1", "reason": "용접 불똥" }
 ```
 
 응답: `200 OK`. 본문은 갱신된 이벤트 객체입니다 (`status: "DISMISSED"`).
@@ -228,7 +276,7 @@
   "event_id": 12,
   "status": "RECEIVED",
   "history": [
-    { "at": "2026-12-24T14:03:22+09:00", "action": "DETECTED", "actor": "system", "detail": "REPORT 판정 (0.91)" },
+    { "at": "2026-12-24T14:03:22+09:00", "action": "DETECTED", "actor": "system", "detail": "REPORT: 이미지 확신도 0.62 (0.5 이상), 센서 이상 (확률 0.91)" },
     { "at": "2026-12-24T14:04:02+09:00", "action": "CONFIRMED", "actor": "관리자1", "detail": "CCTV로 불꽃 확인" },
     { "at": "2026-12-24T14:04:02+09:00", "action": "RECEIVED", "actor": "system", "detail": "모의 119 접수" }
   ]
@@ -244,15 +292,16 @@
 ### `GET /api/health`
 
 ```json
-{ "status": "ok", "model": "stub" }
+{ "status": "ok", "models": { "image": "loaded", "sensor": "stub" } }
 ```
 
-`model`은 가짜 모델이면 `"stub"`, 실제 모델을 불러왔으면 `"loaded"`입니다.
+모델마다 가짜 모델이면 `"stub"`, 실제 모델을 불러왔으면 `"loaded"`입니다.
 
 ---
 
-## 5. 변경 이력
+## 6. 변경 이력
 
 | 날짜 | 내용 |
 | :--- | :--- |
 | 12/21 | 초안 |
+| 12/21 | 모델 결과 반영: 판정을 이미지 확신도와 센서 이상 조합으로 변경(`fire_score` 삭제), 센서 입력을 감지기 측정값으로 변경하고 특성 6개는 서버가 계산, 박스 라벨 4종과 `class_id` 추가, `reason`·`sensor_abnormal` 추가, `shap`은 준비 전까지 `null` |
