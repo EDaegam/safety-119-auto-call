@@ -4,11 +4,10 @@
 
 > **확정 전 항목**
 > - 판정 규칙 (2장): 12/21 예나님 제안입니다. 팀 확인이 필요합니다.
-> - 첫 기록 처리: 감지기의 첫 기록이라 직전 값이 없을 때 `prev`, `diff`, `gap_min`, `max3`를 어떻게 채우는지 (학습 때 방식과 맞춰야 함)
-> - 값 단위: 시뮬레이터가 원래 값을 보내고 서버가 `× 0.1`을 하는지 (현재 문서는 이 방식)
-> - SHAP: 센서 모델에서 아직 만들지 않았습니다. 만들기 전까지 `shap`은 `null`입니다.
+> - 센서 전송 간격 (3장): 1초처럼 짧은 간격은 학습 데이터에 없던 간격이라 아직 시험하지 않았습니다.
+> - 관리자 처리 흐름: 대원님 목업의 1분·10분 자동 상향 규칙과 "조치하러 감"·"진화 완료" 단계를 반영할지 결정해야 합니다.
 >
-> 센서 모델 파일(`sensor_model_xgb.json`)이 준비되기 전까지는 가짜 센서 모델이 이 문서의 형식대로 값을 돌려줍니다.
+> 모델 파일: 이미지 모델 `best.pt`(`fire5_weld_ft10`), 센서 모델 `sensor_model_xgb.json`. 둘 다 구글 드라이브로 받고 Git에는 올리지 않습니다.
 
 ---
 
@@ -42,7 +41,7 @@
 | 모델 | 입력 | 출력 | 이상 기준 |
 | :--- | :--- | :--- | :--- |
 | 이미지 모델 (YOLO26n, `fire5_weld_ft10`) | CCTV 사진 | 박스별 확신도 | `image_score`: 박스 확신도 중 최댓값 |
-| 센서 모델 (XGBoost) | 센서 특성 6개 | 화재 확률 | `sensor_score >= 0.5`이면 `sensor_abnormal: true` |
+| 센서 모델 (XGBoost, `sensor_model_xgb.json`) | 센서 특성 6개 | 화재 확률과 SHAP | `sensor_score >= 0.5`이면 `sensor_abnormal: true` |
 
 ### 판정 (`decision`)
 
@@ -102,7 +101,11 @@
 | `gap_min` | 직전 기록과의 시간 차이 | 분 | DB에서 조회 |
 | `max3` | 같은 감지기의 최근 3개 값 중 최댓값 | 위와 같음 | DB에서 조회 (현재 값 포함) |
 
-모델에는 위 순서대로 넣습니다.
+- 모델에는 위 순서대로 넣습니다. 계산은 예나님 코드(`model/sensor/colab_sensor_model_save.py` 셀 4)의 `make_features`, `judge`를 그대로 씁니다.
+- **센서 종류 코드:** API는 `smoke`/`heat` 문자열로 받고, 서버가 모델 코드로 바꿉니다 (`smoke` → 3, `heat` → 1). 원본 데이터의 센서타입 값과 같습니다.
+- **첫 기록:** 직전 기록이 없으면 `prev`, `diff`, `gap_min`은 빈 값(NaN)으로 넣습니다. XGBoost가 빈 값을 처리합니다. API 응답에서는 `null`로 보입니다. `max3`는 현재 값만으로 계산합니다.
+- **값 범위 참고:** 실제 화재 기록은 온도 71.5~110°C, 연기 58.9~100%입니다. 평소 값은 온도 약 23°C, 연기 약 0%입니다.
+- **전송 간격 (시험 전):** 학습 데이터는 감지기 기록 간격이 분 단위입니다. 시뮬레이터가 1초처럼 짧은 간격으로 보내면 `gap_min`이 학습 때 못 본 값이 되어 판정이 달라질 수 있습니다. 시험 전까지는 시뮬레이터 간격을 학습 데이터와 비슷하게 둡니다.
 
 ---
 
@@ -131,7 +134,7 @@
 | :--- | :--- | :--- | :--- |
 | `detector_id` | 문자열 | O | 감지기 ID. 같은 감지기의 이전 기록을 찾는 데 씀 |
 | `sensor_type` | 문자열 | O | `smoke` (연기 감지기) 또는 `heat` (온도 감지기) |
-| `value` | 숫자 | O | 원래 측정값 (서버가 × 0.1 해서 `val`로 씀) |
+| `value` | 숫자 | O | 원래 측정값. 데이터의 센서값 그대로 (예: 연기 90% → `900`). 서버가 × 0.1 해서 `val`로 씀 |
 | `measured_at` | 문자열 | O | 측정 시각 |
 | `image` | 파일 | O | jpg 또는 png |
 | `zone_id` | 문자열 | O | 구역. 예: `"A동-3층"` |
@@ -179,38 +182,40 @@
   "sensor": {
     "detector_id": "SD-0301",
     "sensor_type": "smoke",
-    "value": 152,
-    "features": { "val": 15.2, "is_smoke": 1, "prev": 3.1, "diff": 12.1, "gap_min": 1.0, "max3": 15.2 }
+    "value": 900,
+    "features": { "val": 90.0, "is_smoke": 1, "prev": 0.0, "diff": 90.0, "gap_min": 10.0, "max3": 90.0 }
   },
   "image_url": "/api/events/12/image",
   "status": "WAITING",
   "judgment": {
     "decision": "REPORT",
-    "reason": "이미지 확신도 0.62 (0.5 이상), 센서 이상 (확률 0.91)",
+    "reason": "이미지 확신도 0.62 (0.5 이상), 센서 이상 (확률 0.97)",
     "image_score": 0.62,
-    "sensor_score": 0.91,
+    "sensor_score": 0.97,
     "sensor_abnormal": true,
     "boxes": [
       { "class_id": 1, "label": "fire", "confidence": 0.62, "x": 120, "y": 80, "w": 60, "h": 90 },
       { "class_id": 0, "label": "smoke", "confidence": 0.41, "x": 90, "y": 20, "w": 140, "h": 110 }
     ],
-    "shap": null,
-    "model_version": { "image": "fire5_weld_ft10", "sensor": "stub" }
+    "shap": [
+      { "feature": "diff", "value": 90.0, "contribution": 3.1 },
+      { "feature": "val", "value": 90.0, "contribution": 2.4 },
+      { "feature": "max3", "value": 90.0, "contribution": 1.2 },
+      { "feature": "prev", "value": 0.0, "contribution": -0.3 },
+      { "feature": "gap_min", "value": 10.0, "contribution": 0.1 },
+      { "feature": "is_smoke", "value": 1, "contribution": 0.05 }
+    ],
+    "model_version": { "image": "fire5_weld_ft10", "sensor": "sensor_model_xgb" }
   },
   "receipt_no": null
 }
 ```
 
-- `boxes`: 원본 사진 기준 픽셀 좌표입니다. `x`, `y`는 왼쪽 위 모서리입니다. 확신도 0.15 이상인 박스만 넣고, 없으면 빈 배열입니다.
-- `shap`: 센서 모델의 SHAP이 준비되면 아래 형식으로 채웁니다. 그 전에는 `null`입니다. 기여도 절댓값이 큰 순서로 정렬하고, 양수는 화재 쪽, 음수는 정상 쪽입니다.
+예시의 점수와 SHAP 숫자는 형식을 보여주기 위한 값입니다. 실제 값은 모델이 계산합니다.
 
-  ```json
-  [
-    { "feature": "diff", "value": 12.1, "contribution": 0.62 },
-    { "feature": "val", "value": 15.2, "contribution": 0.25 },
-    { "feature": "max3", "value": 15.2, "contribution": 0.08 }
-  ]
-  ```
+- `sensor.features`: 첫 기록이면 `prev`, `diff`, `gap_min`이 `null`입니다.
+- `boxes`: 원본 사진 기준 픽셀 좌표입니다. `x`, `y`는 왼쪽 위 모서리입니다. 확신도 0.15 이상인 박스만 넣고, 없으면 빈 배열입니다.
+- `shap`: 센서 모델 입력 6개가 판정에 준 영향입니다. 예나님 `judge()`가 주는 `{특성: 값}`을 서버가 이 목록 형식으로 바꿉니다. 기여도 절댓값이 큰 순서로 정렬하고, 양수는 화재 쪽, 음수는 정상 쪽입니다. 단위는 확률이 아니라 모델 내부 점수(log-odds)라서 1보다 클 수 있습니다. 센서 모델을 불러오지 못했을 때만 `null`입니다.
 
 오류: `404 EVENT_NOT_FOUND`
 
@@ -276,7 +281,7 @@
   "event_id": 12,
   "status": "RECEIVED",
   "history": [
-    { "at": "2026-12-24T14:03:22+09:00", "action": "DETECTED", "actor": "system", "detail": "REPORT: 이미지 확신도 0.62 (0.5 이상), 센서 이상 (확률 0.91)" },
+    { "at": "2026-12-24T14:03:22+09:00", "action": "DETECTED", "actor": "system", "detail": "REPORT: 이미지 확신도 0.62 (0.5 이상), 센서 이상 (확률 0.97)" },
     { "at": "2026-12-24T14:04:02+09:00", "action": "CONFIRMED", "actor": "관리자1", "detail": "CCTV로 불꽃 확인" },
     { "at": "2026-12-24T14:04:02+09:00", "action": "RECEIVED", "actor": "system", "detail": "모의 119 접수" }
   ]
@@ -292,10 +297,10 @@
 ### `GET /api/health`
 
 ```json
-{ "status": "ok", "models": { "image": "loaded", "sensor": "stub" } }
+{ "status": "ok", "models": { "image": "loaded", "sensor": "loaded" } }
 ```
 
-모델마다 가짜 모델이면 `"stub"`, 실제 모델을 불러왔으면 `"loaded"`입니다.
+모델마다 실제 모델을 불러왔으면 `"loaded"`, 파일이 없어 불러오지 못했으면 `"missing"`입니다.
 
 ---
 
@@ -305,3 +310,4 @@
 | :--- | :--- |
 | 12/21 | 초안 |
 | 12/21 | 모델 결과 반영: 판정을 이미지 확신도와 센서 이상 조합으로 변경(`fire_score` 삭제), 센서 입력을 감지기 측정값으로 변경하고 특성 6개는 서버가 계산, 박스 라벨 4종과 `class_id` 추가, `reason`·`sensor_abnormal` 추가, `shap`은 준비 전까지 `null` |
+| 12/21 | 센서 모델 연동 정보 반영: SHAP 제공(`judge()` 결과를 목록으로 변환), 첫 기록은 `prev`·`diff`·`gap_min`을 NaN(`null`)으로, 센서 종류 코드(`smoke` → 3, `heat` → 1), 화재 예시 값을 `900`(연기 90%)으로 변경, 전송 간격 주의 추가, 가짜 모델 대신 실제 모델 파일 기준으로 `health` 변경 |
