@@ -2,7 +2,7 @@
 
 - 데이터: 대전광역시 재난안전 전기·화재 센서 데이터 (data.go.kr 15167152)
 - 사용 파일: 화재 센서 CSV 3곳 (대전컨벤션센터, 역전지하상가, 유성온천역)
-- 모델: LightGBM
+- 모델: XGBoost (LightGBM과 비교 후 선정, 비교 결과는 sensor_model_comparison.html)
 
 ## 1. 원본 컬럼 (9개)
 
