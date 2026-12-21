@@ -1,0 +1,82 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>센서 모델 선정 근거 (최종)</title><style>body{background:#f3f6fa;color:#24364b;font:16px/1.8 sans-serif;margin:0}main{max-width:950px;margin:auto;padding:30px}section,header{background:white;border:1px solid #dce5ed;border-radius:12px;padding:25px;margin-bottom:18px}header{border-top:5px solid #28788a}h1,h2{line-height:1.4}table{width:100%;border-collapse:collapse}td,th{padding:10px;border-bottom:1px solid #dce5ed;text-align:left}th{background:#edf4f7}.key{background:#eef5f8;padding:18px;border-left:4px solid #28788a}.bad{color:#b33b32;font-weight:bold}.good{color:#1f6f5c;font-weight:bold}small{color:#536477}@media print{button{display:none}body{background:white}section{break-inside:avoid}}</style><main>
+
+<header><small>119 신고 자동화 서비스 | 센서 모델 선정 근거 (최종)</small><h1>센서 모델: XGBoost 선정</h1><p>테스트 기간(7~8월)을 먼저 떼어 두고, 나머지 기간으로 <strong>모델 3개 × 2번 학습·검증</strong>하여 XGBoost를 선택하였다. 선택한 모델로 <strong>테스트를 1번</strong> 수행한 결과 미탐 6, 오탐 2, 재현율 0.76이다.</p><button onclick="window.print()">인쇄 / PDF 저장</button></header>
+
+<section><h2>01. 사용 데이터</h2>
+<table><tr><th>장소</th><th>줄 수</th><th>화재 줄</th><th>감지기</th><th>기간</th></tr>
+<tr><td>DCC (대전컨벤션센터)</td><td>28,936</td><td>15</td><td>32</td><td rowspan="3">2025-02-01 ~ 2025-08-31</td></tr>
+<tr><td>역전지하상가</td><td>42,915</td><td>35</td><td>24</td></tr>
+<tr><td>유성온천역</td><td>23,451</td><td>112</td><td>30</td></tr>
+<tr><th>합계</th><th>95,302</th><th>162 (0.17%)</th><th>86</th><th></th></tr></table>
+<p>화재 줄은 9개 날짜에만 있다 (장소별로는 10건): 4/9, 4/10, 5/21, 5/22, 5/23, 5/26, 5/27, 7/15, 7/17 (5/26은 DCC·유성온천역 둘 다).</p></section>
+
+<section><h2>02. 공통 기준</h2>
+<table><tr><th>항목</th><th>기준</th></tr>
+<tr><td>정리</td><td>감지기 ID 0 제거, 센서타입 1(온도)·3(연기)만 사용, 센서값 × 0.1</td></tr>
+<tr><td>정답</td><td>화재단계 &gt; 0 → 화재(1), 화재단계 = 0 → 정상(0)</td></tr>
+<tr><td>입력 6개</td><td>val(현재 값), is_smoke(연기 센서 여부), prev(직전 값), diff(변화량), gap_min(직전 기록과의 분 차이), max3(최근 3개 최댓값) — 같은 감지기의 과거 값만 사용</td></tr>
+<tr><td>나누는 방법</td><td><strong>시간 순서</strong>로 나눔 (무작위 X). 과거로 학습하고 미래를 판정하는 실제 현장과 같게 하기 위함</td></tr>
+<tr><td>화재 비중 보정</td><td>scale_pos_weight = 학습 데이터의 정상 줄 수 ÷ 화재 줄 수</td></tr>
+<tr><td>화재 판정 기준</td><td>화재 확률 0.5 이상</td></tr></table>
+
+<h3>평가 지표: 미탐과 오탐</h3>
+<table><tr><th>구분</th><th>뜻</th><th>현장에서 생기는 일</th><th>우선순위</th></tr>
+<tr><td><strong>미탐</strong> (놓침)</td><td>실제 화재를 정상으로 판정</td><td>신고·알림이 안 나가 초기 대응을 놓침</td><td class="bad">1순위</td></tr>
+<tr><td><strong>오탐</strong> (오경보)</td><td>정상을 화재로 판정</td><td>관리자 확인 수고, 너무 많으면 경보를 무시하게 됨</td><td>2순위</td></tr></table>
+<p>재현율 = 맞힌 화재 ÷ 전체 화재</p></section>
+
+<section><h2>03. 후보 모델 (3개)</h2>
+<table><tr><th>모델</th><th>설정</th></tr>
+<tr><td>XGBoost</td><td>나무 300개, 깊이 4, 학습률 0.05</td></tr>
+<tr><td>LightGBM (아까)</td><td>나무 300개, 잎 15개, 학습률 0.05, min_child_samples 2</td></tr>
+<tr><td>LightGBM (기본값)</td><td>위와 같고 min_child_samples 20 (LightGBM 기본값)</td></tr></table>
+<p>센서 데이터는 숫자 표(CSV)이므로 표 데이터에 강한 트리 모델을 비교하였다. GPU 없이 현장 장치 CPU에서 빠르게 동작한다. 딥러닝(LSTM 등)은 화재 줄이 162줄뿐이라 학습이 어렵고 현장 장치에서 무거워 제외하였다.</p></section>
+
+<section><h2>04. 전체 과정</h2>
+<table><tr><th>단계</th><th>내용</th><th>횟수</th></tr>
+<tr><td>0. 나누기</td><td>테스트 기간(7/1~8/31)을 먼저 떼어 둠. 모델 선택에 사용하지 않음</td><td>-</td></tr>
+<tr><td>1. 학습·검증</td><td>2/1~6/30 안에서 학습 기간을 늘려 가며 2번 반복</td><td>모델 3개 × 2번 = <strong>학습 6번, 검증 6번</strong></td></tr>
+<tr><td>2. 선택</td><td>검증 결과로 1개 선택 (미탐 합계 적은 순 → 오탐 합계 적은 순)</td><td>1번</td></tr>
+<tr><td>3. 최종 학습</td><td>선택한 모델을 2/1~6/30 전체로 다시 학습</td><td>1번</td></tr>
+<tr><td>4. 테스트</td><td>떼어 둔 7/1~8/31로 시험</td><td><strong>1번</strong></td></tr>
+<tr><td>5. 실제 사용 모델</td><td>전체 기간(2/1~8/31)으로 다시 학습 후 파일 저장 (sensor_model_xgb.json)</td><td>1번</td></tr></table>
+
+<h3>데이터 나누기</h3>
+<table><tr><th>구분</th><th>기간</th><th>줄 수</th><th>화재</th></tr>
+<tr><td>학습·검증용</td><td>2/1 ~ 6/30</td><td>66,849</td><td>137</td></tr>
+<tr><td>&nbsp;&nbsp;└ 1번째</td><td>학습 2/1~5/20 → 검증 5/21~5/25</td><td>43,881 → 3,151</td><td>35 → 77</td></tr>
+<tr><td>&nbsp;&nbsp;└ 2번째</td><td>학습 2/1~5/25 → 검증 5/26~6/30</td><td>47,032 → 19,817</td><td>112 → 25</td></tr>
+<tr><td><strong>테스트용</strong></td><td>7/1 ~ 8/31</td><td>28,453</td><td>25</td></tr></table>
+<p>검증 구간은 매번 학습·검증 양쪽에 화재가 있도록 화재 날짜에 맞춰 나눔 (월별로 나누면 6월은 화재 0줄).</p></section>
+
+<section><h2>05. 검증 결과 (2번 합계)</h2>
+<table><tr><th>모델</th><th>미탐 합계</th><th>오탐 합계</th><th>평균 재현율</th></tr>
+<tr><td class="good">XGBoost</td><td class="good">0</td><td class="good">3</td><td class="good">1.00</td></tr>
+<tr><td>LightGBM (기본값)</td><td>0</td><td class="bad">9,781</td><td>1.00</td></tr>
+<tr><td>LightGBM (아까)</td><td class="bad">12</td><td class="bad">2,695</td><td>0.76</td></tr></table>
+<p>회차별: XGBoost 오탐 2 → 1, LightGBM(아까) 2번째에서 미탐 12·오탐 2,688, LightGBM(기본값) 2번째에서 오탐 9,747.</p>
+<div class="key"><strong>선택: XGBoost</strong> — 미탐은 XGBoost와 LightGBM(기본값)이 0으로 같고, 오탐이 3 vs 9,781로 XGBoost가 압도적으로 적음. LightGBM은 설정과 상관없이 2번째 검증에서 무너짐.</div></section>
+
+<section><h2>06. 테스트 결과 (1번)</h2>
+<table><tr><th>모델</th><th>테스트 기간</th><th>전체</th><th>화재</th><th>미탐</th><th>오탐</th><th>재현율</th></tr>
+<tr><td>XGBoost (2/1~6/30로 학습)</td><td>7/1 ~ 8/31</td><td>28,453</td><td>25</td><td class="bad">6</td><td>2</td><td>0.76</td></tr></table>
+<p>오탐은 2건으로 적지만, 7월 화재 25줄 중 6줄을 놓쳤다. 검증(재현율 1.00)보다 테스트 점수가 낮다.</p></section>
+
+<section><h2>07. XGBoost 선정 이유</h2>
+<p>① 검증에서 미탐 0 (가장 적음, LightGBM 기본값과 같음)<br>
+② 검증에서 오탐 3 — LightGBM은 2,695 / 9,781로 현장에서 쓸 수 없는 수준<br>
+③ 기간이 바뀌어도 결과가 고름 (LightGBM은 설정을 바꿔도 2번째 검증에서 무너짐)<br>
+④ 속도는 비슷함 (1건 판정 XGBoost 1.26ms, LightGBM 1.08ms, 실행마다 달라짐)</p></section>
+
+<section><h2>08. 처음 결과와 달라진 이유</h2>
+<p>처음에는 5/23 기준으로 학습·시험을 한 번만 나눠서 LightGBM(미탐 0)을 골랐다. 검증 과정 없이 시험 결과로 모델을 고른 것이라, 이후 위 순서(검증으로 선택 → 테스트 1번)로 다시 수행하였다.</p></section>
+
+<section><h2>09. 한계 및 보완 계획</h2>
+<table><tr><th>한계</th><th>보완 계획</th></tr>
+<tr><td>테스트 재현율 0.76 (7월 화재 25줄 중 6줄 놓침)</td><td>놓친 줄의 값 패턴 확인, 카메라(YOLO) 판정과 함께 사용</td></tr>
+<tr><td>테스트 기간(7~8월)은 이전 교차검증에서 한 번 본 기간. 이번 과정에서는 모델 선택에 쓰지 않았지만, 처음부터 숨겨 둔 데이터는 아님</td><td>시뮬레이터·신규 데이터로 처음부터 떼어 둔 테스트 다시 수행</td></tr>
+<tr><td>화재 데이터 부족 (162줄, 9개 날짜에 몰림, 테스트 화재 25줄)</td><td>실제 화재 기록 모양을 본떠 시뮬레이터로 다양한 화재 데이터 생성 후 재학습</td></tr>
+<tr><td>설정 튜닝은 LightGBM min_child_samples 2가지만 비교</td><td>데이터 보강 후 설정 튜닝</td></tr>
+<tr><td>화재단계는 실제 화재가 아닌 감지기 경보 상태</td><td>카메라 판정과 함께 3단계(즉시 119 / 사람 확인 / 정상)로 판정</td></tr></table></section>
+
+<small>수치는 2026-12-16 Colab 실행 결과 화면을 옮겼다.</small></main></html>
