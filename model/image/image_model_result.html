@@ -1,0 +1,116 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>이미지 모델 학습 결과</title><style>body{background:#f3f6fa;color:#24364b;font:16px/1.8 sans-serif;margin:0}main{max-width:950px;margin:auto;padding:30px}section,header{background:white;border:1px solid #dce5ed;border-radius:12px;padding:25px;margin-bottom:18px}header{border-top:5px solid #28788a}h1,h2{line-height:1.4}h3{margin-top:22px}table{width:100%;border-collapse:collapse;margin:8px 0}td,th{padding:9px;border-bottom:1px solid #dce5ed;text-align:left}th{background:#edf4f7}.key{background:#eef5f8;padding:16px;border-left:4px solid #28788a;margin-top:12px}.bad{color:#b33b32;font-weight:bold}.good{color:#1f6f5c;font-weight:bold}small{color:#536477}@media print{button{display:none}body{background:white}section{break-inside:avoid}}</style><main>
+
+<header><small>119 신고 자동화 서비스 | 이미지 모델 학습 결과 (2026-12-21)</small>
+<h1>이미지 모델: YOLO26n (연기·불꽃 4단계)</h1>
+<p>공개 화재 이미지 28,027건으로 학습·검증·테스트를 수행하였다. 이후 공장 정상 영상과 용접 영상으로 오탐을 시험하였고, 용접 불꽃을 화재로 판정하는 문제가 확인되어 용접 이미지를 정상으로 추가해 재학습하였다. 재학습 후 학습에 사용하지 않은 용접 영상에서 오탐은 20.1%에서 0%로 줄었고, 실내 화재 탐지율은 거의 같게 유지되었다.</p>
+<button onclick="window.print()">인쇄 / PDF 저장</button></header>
+
+<section><h2>01. 사용 데이터</h2>
+<table><tr><th>데이터</th><th>내용</th><th>학습</th><th>검증</th><th>테스트</th><th>합계</th></tr>
+<tr><td>D-Fire</td><td>야외 위주 (산불 감시 카메라, 웹 이미지)</td><td>14,122</td><td>3,099</td><td>4,306</td><td>21,527</td></tr>
+<tr><td>Home fire (Kaggle)</td><td>실내 위주 (주택 화재)</td><td>3,900</td><td>1,300</td><td>1,300</td><td>6,500</td></tr>
+<tr><th>합계</th><th></th><th>18,022</th><th>4,399</th><th>5,606</th><th>28,027</th></tr></table>
+<p>두 데이터 모두 학습·검증·테스트가 미리 나뉘어 있어 그대로 사용하였다. 연기와 불꽃이 함께 있는 이미지 5,711건, 화재가 없는 정상 이미지 9,973건이 포함되어 있다.</p></section>
+
+<section><h2>02. 전처리와 클래스 기준</h2>
+<h3>번호 맞추기</h3>
+<p>D-Fire는 0=연기, 1=불꽃이고 Home fire는 0=불꽃, 1=연기로 반대이다. Home fire의 번호를 바꿔 하나로 합쳤다. Home fire는 설정 파일이 없어 이미지에 박스를 그려 직접 확인하였다.</p>
+<h3>클래스 4단계</h3>
+<p>멘토 피드백에 따라 불꽃을 크기별로 나누었다. 원본 데이터에는 "불꽃"만 있으므로, 불꽃 박스가 화면에서 차지하는 넓이로 단계를 정하였다. 기준은 크기 구간별 이미지를 직접 보고, 단계별 박스 수가 학습 가능한지 함께 확인해 정하였다.</p>
+<table><tr><th>번호</th><th>클래스</th><th>기준</th><th>박스 수 (학습 / 검증 / 테스트)</th></tr>
+<tr><td>0</td><td>연기</td><td>연기 박스</td><td>9,628 / 2,373 / 3,004</td></tr>
+<tr><td>1</td><td>불꽃</td><td>화면의 5% 미만</td><td>10,932 / 2,746 / 3,327</td></tr>
+<tr><td>2</td><td>큰 불꽃</td><td>화면의 5% 이상 20% 미만</td><td>1,409 / 326 / 369</td></tr>
+<tr><td>3</td><td>더 큰 불꽃</td><td>화면의 20% 이상</td><td>275 / 67 / 79</td></tr></table>
+<p>불꽃 박스의 절반은 화면의 0.6%보다 작다. 따라서 "더 큰 불꽃"은 수가 적다.</p></section>
+
+<section><h2>03. 1차 학습</h2>
+<table><tr><th>항목</th><th>내용</th></tr>
+<tr><td>모델</td><td>YOLO26n (사전 학습 모델에서 시작), 파라미터 약 239만 개, 파일 5.4MB</td></tr>
+<tr><td>설정</td><td>이미지 크기 640, 20회차, 배치 16, 5회 연속 개선이 없으면 조기 종료</td></tr>
+<tr><td>환경</td><td>Google Colab T4 GPU, 약 2시간</td></tr>
+<tr><td>방법</td><td>학습 데이터로 학습하고, 회차마다 검증 데이터로 평가해 가장 좋은 회차의 모델을 저장. 테스트 데이터는 학습이 끝난 뒤 1번만 사용</td></tr></table>
+
+<h3>테스트 결과 (박스 단위, 5,602건)</h3>
+<table><tr><th>클래스</th><th>박스 수</th><th>정밀도 (P)</th><th>재현율 (R)</th><th>mAP50</th></tr>
+<tr><td>전체</td><td>6,772</td><td>0.800</td><td>0.672</td><td>0.769</td></tr>
+<tr><td>연기</td><td>3,000</td><td>0.859</td><td>0.733</td><td>0.825</td></tr>
+<tr><td>불꽃</td><td>3,326</td><td>0.805</td><td class="bad">0.574</td><td>0.724</td></tr>
+<tr><td>큰 불꽃</td><td>367</td><td>0.747</td><td>0.685</td><td>0.766</td></tr>
+<tr><td>더 큰 불꽃</td><td>79</td><td>0.790</td><td>0.696</td><td>0.761</td></tr></table>
+<p>검증 mAP50 0.784, 테스트 0.769로 차이가 작아 학습 데이터에만 맞춰진 상태는 아니다. 원본 라벨의 좌표 오류 4건은 자동으로 제외되었다.</p></section>
+
+<section><h2>04. 이미지 단위로 다시 보기</h2>
+<p>박스 단위 재현율은 박스를 하나라도 놓치거나 단계를 다르게 판정하면 놓친 것으로 센다. 현장에서는 "이 장면에서 화재를 알렸는가"가 중요하므로 이미지 단위로 다시 계산하였다 (판정 기준 0.25).</p>
+<table><tr><th>구분</th><th>실내 위주 (Home fire)</th><th>야외 (D-Fire)</th><th>전체</th></tr>
+<tr><td>위험 이미지 (화재·연기 있음)</td><td>1,285</td><td>2,301</td><td>3,586</td></tr>
+<tr><td>탐지율</td><td>92.5%</td><td>93.9%</td><td>93.4%</td></tr>
+<tr><td>정상 이미지 오탐</td><td>1 / 15</td><td>44 / 2,005</td><td>45 / 2,020 (2.2%)</td></tr></table>
+
+<h3>불꽃 크기별 탐지율 (실내, 단계 구분 없이)</h3>
+<table><tr><th>화면 대비 크기</th><th>0.5% 미만</th><th>0.5~1%</th><th>1~2%</th><th>2~5%</th><th>5~20%</th><th>20% 이상</th></tr>
+<tr><td>탐지율</td><td class="bad">74.8%</td><td>95.3%</td><td>97.2%</td><td>93.5%</td><td>100%</td><td>100%</td></tr></table>
+<p>실내에서는 화면의 0.5% 이상인 불꽃을 93% 이상 찾는다. 약점은 0.5% 미만의 아주 작은 불꽃이다. 대상이 공장 실내이므로 이후 평가는 실내 기준으로 진행하였다.</p></section>
+
+<section><h2>05. 판정 기준값 정하기</h2>
+<p>판정 기준(확신도)은 검증 데이터로 정하고 테스트 데이터로는 확인만 하였다. 처음에는 테스트 결과를 보고 기준을 골랐으나, 이는 테스트 데이터로 선택한 것이 되어 다시 수행하였다.</p>
+<table><tr><th>기준</th><th>정하는 규칙 (검증 데이터)</th></tr>
+<tr><td>사람 확인</td><td>실내 위험 이미지를 99% 이상 찾는 값 중 가장 높은 값</td></tr>
+<tr><td>즉시 119</td><td>정상 이미지 오탐이 1% 이하인 값 중 가장 낮은 값</td></tr></table>
+<p>낮은 기준은 놓치지 않기 위해 관리자 확인 알림에만 쓰고, 높은 기준은 오탐을 줄이기 위해 119 신고 판단에 쓴다.</p></section>
+
+<section><h2>06. 현장 오탐 시험</h2>
+<p>학습 데이터에는 공장과 용접 장면이 없어 별도 데이터로 오탐을 시험하였다. 두 데이터 모두 화재가 없으므로 탐지되면 전부 오탐이다.</p>
+<table><tr><th>데이터</th><th>내용</th><th>이미지</th><th>오탐 (0.15 / 0.25 / 0.45)</th></tr>
+<tr><td>CarDA (Zenodo, CC BY 4.0)</td><td>자동차 문 조립 라인, 고정 카메라 영상 8개를 2초 간격으로 추출</td><td>216</td><td class="good">1.4% / 0% / 0%</td></tr>
+<tr><td>AI Hub 용접·용단 불티 비산 데이터 (MIG, 검증용)</td><td>국내 용접 작업장, 영상 12개, 컬러 이미지만 사용</td><td>1,673</td><td class="bad">18.2% / 9.1% / 2.2%</td></tr></table>
+<p>일반 공장 장면은 문제가 없었으나, 용접 지점의 밝은 빛과 불티 뭉치를 불꽃으로 판정하였다 (확신도 최대 0.84). 불티가 가장 많이 튀는 단계에서 오탐이 가장 많았다.</p></section>
+
+<section><h2>07. 용접 이미지를 추가한 재학습</h2>
+<table><tr><th>항목</th><th>내용</th></tr>
+<tr><td>방법</td><td>용접 이미지를 박스 없는 정상 이미지로 추가 (하드 네거티브)</td></tr>
+<tr><td>나누기</td><td>같은 영상의 이미지가 학습과 시험에 섞이지 않도록 <strong>영상 단위</strong>로 나눔: 학습 7개(1,077건) / 검증 2개(282건) / 테스트 3개(314건, W005·W028·W027)</td></tr>
+<tr><td>학습</td><td>1차 모델에서 이어서 10회차 추가 학습</td></tr>
+<tr><td>비교</td><td>두 모델 모두 같은 규칙으로 검증 데이터에서 기준값을 정하고, 같은 테스트 데이터로 1번 확인</td></tr></table>
+
+<h3>결과 (테스트)</h3>
+<table><tr><th>기준</th><th>모델</th><th>실내 화재 탐지율</th><th>일반 정상 오탐</th><th>용접 오탐</th></tr>
+<tr><td rowspan="2">사람 확인</td><td>1차 (0.15)</td><td>95.3% (놓침 60 / 1,285)</td><td>4.5% (90 / 2,020)</td><td class="bad">20.1% (63 / 314)</td></tr>
+<tr><td>재학습 (0.15)</td><td>94.0% (놓침 77 / 1,285)</td><td>3.1% (63 / 2,020)</td><td class="good">0% (0 / 314)</td></tr>
+<tr><td rowspan="2">즉시 119</td><td>1차 (0.45)</td><td>85.9%</td><td>0.8%</td><td>3.2%</td></tr>
+<tr><td>재학습 (0.5)</td><td>82.7%</td><td>0.5%</td><td class="good">0%</td></tr>
+<tr><td rowspan="2">같은 기준 0.25</td><td>1차</td><td>92.5%</td><td>2.2%</td><td>12.7%</td></tr>
+<tr><td>재학습</td><td>92.4%</td><td>1.9%</td><td class="good">0%</td></tr></table>
+<p>박스 단위 화재 테스트: 1차 mAP50 0.769 (P 0.800, R 0.672), 재학습 mAP50 0.767 (P 0.750, R 0.712).</p>
+<div class="key"><strong>최종 모델: 재학습 모델</strong> — 학습에 사용하지 않은 용접 영상에서 오탐이 없어졌고, 같은 기준(0.25)에서 실내 화재 탐지율은 92.5%와 92.4%로 거의 같다.</div></section>
+
+<section><h2>08. 최종 모델과 판정 기준</h2>
+<table><tr><th>항목</th><th>내용</th></tr>
+<tr><td>모델 파일</td><td>yolo_runs/fire5_weld_ft10/weights/best.pt (구글 드라이브, 5.4MB)</td></tr>
+<tr><td>사람 확인</td><td>확신도 0.15 이상 → 관리자 대시보드 알림</td></tr>
+<tr><td>즉시 119</td><td>확신도 0.5 이상 + 연기·온도 감지 센서 이상 → 119 연결</td></tr>
+<tr><td>처리 속도</td><td>이미지 1건당 약 2.8ms (T4 GPU 기준, 현장 장치 CPU에서는 별도 측정 필요)</td></tr></table></section>
+
+<section><h2>09. 한계 및 보완 계획</h2>
+<table><tr><th>한계</th><th>보완 계획</th></tr>
+<tr><td>재학습 후 사람 확인 기준에서 놓친 실내 화재 이미지가 60건에서 77건으로 늘어남</td><td>놓친 이미지를 분석하고 비슷한 화재 이미지를 추가 학습</td></tr>
+<tr><td>화면의 0.5% 미만인 아주 작은 불꽃 탐지율이 낮음 (실내 74.8%)</td><td>연기 감지 센서와 함께 판정, 여러 장면 연속 확인, 이미지 크기를 키운 재학습 검토</td></tr>
+<tr><td>용접 시험이 한 작업장, MIG 용접 영상 3개뿐</td><td>산소절단, 아크 등 다른 용접 방식 데이터로 추가 시험</td></tr>
+<tr><td>공장 화재 이미지가 없음 (Home fire는 주택 실내)</td><td>AI Hub 소방청 화재 데이터 등 실내·공장 이미지 보강</td></tr>
+<tr><td>4단계 기준이 박스 크기라서 촬영 거리에 영향을 받음</td><td>고정 CCTV 기준으로 시간에 따라 커지는지 함께 확인</td></tr>
+<tr><td>즉시 119 기준은 카메라만으로 계산한 값</td><td>센서와 합친 최종 판정 규칙으로 다시 확인</td></tr>
+<tr><td>실내 정상 이미지가 적음 (테스트 15건)</td><td>공장 정상 영상을 더 모아 오탐 시험</td></tr></table></section>
+
+<section><h2>10. 용어 정리</h2>
+<table><tr><th>용어</th><th>뜻</th></tr>
+<tr><td>미탐</td><td>실제 화재를 놓침</td></tr>
+<tr><td>오탐</td><td>화재가 아닌데 화재로 판정</td></tr>
+<tr><td>탐지율 (재현율, R)</td><td>실제 화재 중 찾아낸 비율</td></tr>
+<tr><td>정밀도 (P)</td><td>화재라고 판정한 것 중 실제 화재인 비율</td></tr>
+<tr><td>mAP50</td><td>박스 위치와 클래스를 함께 평가한 종합 점수 (1에 가까울수록 좋음)</td></tr>
+<tr><td>확신도 (conf)</td><td>모델이 화재라고 판단한 정도 (0~1). 판정 기준값과 비교해 알림 여부를 정함</td></tr>
+<tr><td>학습 / 검증 / 테스트</td><td>학습: 모델이 배우는 데이터 / 검증: 회차와 기준값을 고르는 데이터 / 테스트: 마지막에 1번만 확인하는 데이터</td></tr>
+<tr><td>회차 (epoch)</td><td>학습 데이터를 처음부터 끝까지 한 번 보는 것</td></tr>
+<tr><td>하드 네거티브</td><td>모델이 헷갈리는 정상 이미지 (예: 용접 불꽃)를 정상으로 추가해 학습하는 방법</td></tr></table>
+<p><small>수치는 2026-12-21 Colab 실행 결과이다. 코드: model/image/colab_yolo_1_check.py ~ colab_yolo_8_resume_all.py</small></p></section>
+</main></html>
