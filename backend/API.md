@@ -1,0 +1,313 @@
+# 백엔드 API 명세 (MVP)
+
+12/24 1차 시연용 API입니다. 담당: 이설혜
+
+> **확정 전 항목**
+> - 판정 규칙 (2장): 12/21 예나님 제안입니다. 팀 확인이 필요합니다.
+> - 센서 전송 간격 (3장): 1초처럼 짧은 간격은 학습 데이터에 없던 간격이라 아직 시험하지 않았습니다.
+> - 관리자 처리 흐름: 대원님 목업의 1분·10분 자동 상향 규칙과 "조치하러 감"·"진화 완료" 단계를 반영할지 결정해야 합니다.
+>
+> 모델 파일: 이미지 모델 `best.pt`(`fire5_weld_ft10`), 센서 모델 `sensor_model_xgb.json`. 둘 다 구글 드라이브로 받고 Git에는 올리지 않습니다.
+
+---
+
+## 1. 공통 규칙
+
+- 모든 주소는 `/api`로 시작합니다.
+- 요청과 응답은 JSON입니다. 사진을 보낼 때만 `multipart/form-data`를 씁니다.
+- 시간은 ISO 8601에 한국 시간대를 붙입니다. 예: `2026-12-24T14:03:21+09:00`
+- 이벤트 ID는 정수입니다.
+- 접수번호는 `119-YYYYMMDD-NNNN` 형식입니다. 예: `119-20261224-0001`
+- 관리자 화면은 2초마다 `GET /api/events?since=...`를 요청해서 새 이벤트를 가져옵니다. WebSocket은 쓰지 않습니다.
+
+### 오류 형식
+
+```json
+{ "error": { "code": "EVENT_NOT_FOUND", "message": "이벤트 12를 찾을 수 없습니다" } }
+```
+
+| HTTP 코드 | 상황 |
+| :--- | :--- |
+| `400` | 입력 오류 (필드 누락, 형식 오류) |
+| `404` | 이벤트나 접수번호가 없음 |
+| `409` | 이미 처리된 이벤트를 다시 확인하거나 무시하려고 함 |
+
+---
+
+## 2. 판정 방식
+
+모델 두 개의 결과를 합쳐 판정합니다.
+
+| 모델 | 입력 | 출력 | 이상 기준 |
+| :--- | :--- | :--- | :--- |
+| 이미지 모델 (YOLO26n, `fire5_weld_ft10`) | CCTV 사진 | 박스별 확신도 | `image_score`: 박스 확신도 중 최댓값 |
+| 센서 모델 (XGBoost, `sensor_model_xgb.json`) | 센서 특성 6개 | 화재 확률과 SHAP | `sensor_score >= 0.5`이면 `sensor_abnormal: true` |
+
+### 판정 (`decision`)
+
+이미지와 센서 중 하나라도 이상하면 최소 `REVIEW`입니다.
+
+| `image_score` | 센서 | 판정 | 이유 |
+| :--- | :--- | :--- | :--- |
+| 0.5 이상 | 이상 | `REPORT` (즉시 신고) | 두 근거가 모두 화재를 가리킴 |
+| 0.5 이상 | 정상 | `REVIEW` (사람 확인) | 화재 초기에는 연기가 감지기에 닿기 전에 카메라가 먼저 볼 수 있음 |
+| 0.15 이상 0.5 미만 | 이상 / 정상 | `REVIEW` | 카메라 확신이 낮음 |
+| 0.15 미만 | 이상 | `REVIEW` | 카메라가 못 보는 곳(기계 뒤, 천장)의 화재일 수 있음. 센서는 용접 불똥에도 울리므로 즉시 신고는 하지 않음 |
+| 0.15 미만 | 정상 | `NORMAL` | |
+
+### 이벤트 상태 (`status`)
+
+| 값 | 뜻 |
+| :--- | :--- |
+| `WAITING` | 판정이 `REPORT`나 `REVIEW`라서 관리자 확인을 기다리는 중 |
+| `CONFIRMED` | 관리자가 확인해서 접수번호가 발급됨 |
+| `DISMISSED` | 관리자가 오탐으로 처리함 |
+| `NORMAL` | 판정이 정상이라 따로 처리할 필요 없음 |
+
+`REPORT` 판정도 자동으로 접수하지 않습니다. 관리자가 확인을 눌러야 접수되고, 화면에서는 긴급으로 강조만 합니다.
+
+### 처리 이력 (`action`)
+
+| 값 | 뜻 |
+| :--- | :--- |
+| `DETECTED` | 이벤트 수신과 판정 |
+| `CONFIRMED` | 관리자 확인 |
+| `DISMISSED` | 관리자 오탐 처리 |
+| `RECEIVED` | 모의 119 접수 완료 |
+
+### 박스 라벨 (`label`)
+
+| `class_id` | `label` | 뜻 | 기준 (화면에서 차지하는 넓이) |
+| :--- | :--- | :--- | :--- |
+| 0 | `smoke` | 연기 | 연기 박스 |
+| 1 | `fire` | 불꽃 | 5% 미만 |
+| 2 | `fire_large` | 큰 불꽃 | 5% 이상 20% 미만 |
+| 3 | `fire_xlarge` | 더 큰 불꽃 | 20% 이상 |
+
+확신도 0.15 미만인 박스는 응답에 넣지 않습니다.
+
+---
+
+## 3. 센서 값 처리
+
+센서 모델은 특성 6개를 입력으로 받습니다. 이 중 4개는 **같은 감지기의 이전 기록**이 있어야 계산됩니다. 그래서 시뮬레이터는 측정값 하나만 보내고, **서버가 감지기별 기록을 DB에 저장해 6개를 계산**합니다.
+
+| 키 | 뜻 | 단위 | 계산 |
+| :--- | :--- | :--- | :--- |
+| `val` | 현재 센서 값 | 온도는 °C, 연기는 % | 원래 값 × 0.1 |
+| `is_smoke` | 연기 감지기면 1, 온도 감지기면 0 | - | `sensor_type`으로 결정 |
+| `prev` | 같은 감지기의 직전 값 | 위와 같음 | DB에서 조회 |
+| `diff` | `val - prev` (얼마나 올랐나) | 위와 같음 | |
+| `gap_min` | 직전 기록과의 시간 차이 | 분 | DB에서 조회 |
+| `max3` | 같은 감지기의 최근 3개 값 중 최댓값 | 위와 같음 | DB에서 조회 (현재 값 포함) |
+
+- 모델에는 위 순서대로 넣습니다. 계산은 예나님 코드(`model/sensor/colab_sensor_model_save.py` 셀 4)의 `make_features`, `judge`를 그대로 씁니다.
+- **센서 종류 코드:** API는 `smoke`/`heat` 문자열로 받고, 서버가 모델 코드로 바꿉니다 (`smoke` → 3, `heat` → 1). 원본 데이터의 센서타입 값과 같습니다.
+- **첫 기록:** 직전 기록이 없으면 `prev`, `diff`, `gap_min`은 빈 값(NaN)으로 넣습니다. XGBoost가 빈 값을 처리합니다. API 응답에서는 `null`로 보입니다. `max3`는 현재 값만으로 계산합니다.
+- **값 범위 참고:** 실제 화재 기록은 온도 71.5~110°C, 연기 58.9~100%입니다. 평소 값은 온도 약 23°C, 연기 약 0%입니다.
+- **전송 간격 (시험 전):** 학습 데이터는 감지기 기록 간격이 분 단위입니다. 시뮬레이터가 1초처럼 짧은 간격으로 보내면 `gap_min`이 학습 때 못 본 값이 되어 판정이 달라질 수 있습니다. 시험 전까지는 시뮬레이터 간격을 학습 데이터와 비슷하게 둡니다.
+
+---
+
+## 4. 엔드포인트 요약
+
+| 메서드 | 주소 | 호출하는 쪽 | 하는 일 |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/events` | 시뮬레이터 | 센서 측정값과 사진을 보내고 판정을 받음 |
+| `GET` | `/api/events` | 관리자 화면 | 이벤트 목록 |
+| `GET` | `/api/events/{id}` | 관리자 화면 | 이벤트 상세와 판정 근거 |
+| `GET` | `/api/events/{id}/image` | 관리자 화면 | 원본 사진 |
+| `POST` | `/api/events/{id}/confirm` | 관리자 화면 | 확인 후 모의 접수 |
+| `POST` | `/api/events/{id}/dismiss` | 관리자 화면 | 오탐 처리 |
+| `GET` | `/api/reports/{receipt_no}` | 관리자 화면 | 접수번호로 상태와 이력 조회 |
+| `GET` | `/api/health` | 공통 | 서버와 모델 상태 |
+
+---
+
+## 5. 엔드포인트 상세
+
+### `POST /api/events`
+
+시뮬레이터가 센서 측정값 1개와 사진 1장을 보냅니다. 형식은 `multipart/form-data`입니다.
+
+| 필드 | 형식 | 필수 | 내용 |
+| :--- | :--- | :--- | :--- |
+| `detector_id` | 문자열 | O | 감지기 ID. 같은 감지기의 이전 기록을 찾는 데 씀 |
+| `sensor_type` | 문자열 | O | `smoke` (연기 감지기) 또는 `heat` (온도 감지기) |
+| `value` | 숫자 | O | 원래 측정값. 데이터의 센서값 그대로 (예: 연기 90% → `900`). 서버가 × 0.1 해서 `val`로 씀 |
+| `measured_at` | 문자열 | O | 측정 시각 |
+| `image` | 파일 | O | jpg 또는 png |
+| `zone_id` | 문자열 | O | 구역. 예: `"A동-3층"` |
+
+응답: `201 Created`. 본문은 `GET /api/events/{id}`와 같은 이벤트 객체입니다.
+
+---
+
+### `GET /api/events`
+
+| 쿼리 | 필수 | 내용 |
+| :--- | :--- | :--- |
+| `status` | X | 상태로 거르기. 예: `WAITING` |
+| `since` | X | 이 시각 이후에 받은 이벤트만 |
+| `limit` | X | 최대 개수. 기본 50 |
+
+최신 이벤트가 먼저 나옵니다.
+
+```json
+[
+  {
+    "id": 12,
+    "zone_id": "A동-3층",
+    "detector_id": "SD-0301",
+    "measured_at": "2026-12-24T14:03:21+09:00",
+    "decision": "REPORT",
+    "image_score": 0.62,
+    "sensor_abnormal": true,
+    "status": "WAITING",
+    "receipt_no": null
+  }
+]
+```
+
+---
+
+### `GET /api/events/{id}`
+
+```json
+{
+  "id": 12,
+  "zone_id": "A동-3층",
+  "measured_at": "2026-12-24T14:03:21+09:00",
+  "received_at": "2026-12-24T14:03:22+09:00",
+  "sensor": {
+    "detector_id": "SD-0301",
+    "sensor_type": "smoke",
+    "value": 900,
+    "features": { "val": 90.0, "is_smoke": 1, "prev": 0.0, "diff": 90.0, "gap_min": 10.0, "max3": 90.0 }
+  },
+  "image_url": "/api/events/12/image",
+  "status": "WAITING",
+  "judgment": {
+    "decision": "REPORT",
+    "reason": "이미지 확신도 0.62 (0.5 이상), 센서 이상 (확률 0.97)",
+    "image_score": 0.62,
+    "sensor_score": 0.97,
+    "sensor_abnormal": true,
+    "boxes": [
+      { "class_id": 1, "label": "fire", "confidence": 0.62, "x": 120, "y": 80, "w": 60, "h": 90 },
+      { "class_id": 0, "label": "smoke", "confidence": 0.41, "x": 90, "y": 20, "w": 140, "h": 110 }
+    ],
+    "shap": [
+      { "feature": "diff", "value": 90.0, "contribution": 3.1 },
+      { "feature": "val", "value": 90.0, "contribution": 2.4 },
+      { "feature": "max3", "value": 90.0, "contribution": 1.2 },
+      { "feature": "prev", "value": 0.0, "contribution": -0.3 },
+      { "feature": "gap_min", "value": 10.0, "contribution": 0.1 },
+      { "feature": "is_smoke", "value": 1, "contribution": 0.05 }
+    ],
+    "model_version": { "image": "fire5_weld_ft10", "sensor": "sensor_model_xgb" }
+  },
+  "receipt_no": null
+}
+```
+
+예시의 점수와 SHAP 숫자는 형식을 보여주기 위한 값입니다. 실제 값은 모델이 계산합니다.
+
+- `sensor.features`: 첫 기록이면 `prev`, `diff`, `gap_min`이 `null`입니다.
+- `boxes`: 원본 사진 기준 픽셀 좌표입니다. `x`, `y`는 왼쪽 위 모서리입니다. 확신도 0.15 이상인 박스만 넣고, 없으면 빈 배열입니다.
+- `shap`: 센서 모델 입력 6개가 판정에 준 영향입니다. 예나님 `judge()`가 주는 `{특성: 값}`을 서버가 이 목록 형식으로 바꿉니다. 기여도 절댓값이 큰 순서로 정렬하고, 양수는 화재 쪽, 음수는 정상 쪽입니다. 단위는 확률이 아니라 모델 내부 점수(log-odds)라서 1보다 클 수 있습니다. 센서 모델을 불러오지 못했을 때만 `null`입니다.
+
+오류: `404 EVENT_NOT_FOUND`
+
+---
+
+### `GET /api/events/{id}/image`
+
+원본 사진 파일을 돌려줍니다 (`image/jpeg` 또는 `image/png`).
+
+오류: `404 EVENT_NOT_FOUND`
+
+---
+
+### `POST /api/events/{id}/confirm`
+
+요청:
+
+```json
+{ "operator": "관리자1", "memo": "CCTV로 불꽃 확인" }
+```
+
+`memo`는 선택입니다.
+
+응답: `201 Created`
+
+```json
+{
+  "receipt_no": "119-20261224-0001",
+  "status": "RECEIVED",
+  "received_at": "2026-12-24T14:04:02+09:00"
+}
+```
+
+오류:
+- `404 EVENT_NOT_FOUND`
+- `409 ALREADY_HANDLED`: 상태가 `WAITING`이 아님
+
+---
+
+### `POST /api/events/{id}/dismiss`
+
+요청:
+
+```json
+{ "operator": "관리자1", "reason": "용접 불똥" }
+```
+
+응답: `200 OK`. 본문은 갱신된 이벤트 객체입니다 (`status: "DISMISSED"`).
+
+오류:
+- `404 EVENT_NOT_FOUND`
+- `409 ALREADY_HANDLED`: 상태가 `WAITING`이 아님
+
+---
+
+### `GET /api/reports/{receipt_no}`
+
+새로고침한 뒤 접수번호로 다시 열 때 씁니다.
+
+```json
+{
+  "receipt_no": "119-20261224-0001",
+  "event_id": 12,
+  "status": "RECEIVED",
+  "history": [
+    { "at": "2026-12-24T14:03:22+09:00", "action": "DETECTED", "actor": "system", "detail": "REPORT: 이미지 확신도 0.62 (0.5 이상), 센서 이상 (확률 0.97)" },
+    { "at": "2026-12-24T14:04:02+09:00", "action": "CONFIRMED", "actor": "관리자1", "detail": "CCTV로 불꽃 확인" },
+    { "at": "2026-12-24T14:04:02+09:00", "action": "RECEIVED", "actor": "system", "detail": "모의 119 접수" }
+  ]
+}
+```
+
+모의 접수 상태는 MVP에서 `RECEIVED` 하나만 씁니다. 출동, 완료 같은 상태는 고도화 기간(1/4~1/8)에 추가합니다.
+
+오류: `404 REPORT_NOT_FOUND`
+
+---
+
+### `GET /api/health`
+
+```json
+{ "status": "ok", "models": { "image": "loaded", "sensor": "loaded" } }
+```
+
+모델마다 실제 모델을 불러왔으면 `"loaded"`, 파일이 없어 불러오지 못했으면 `"missing"`입니다.
+
+---
+
+## 6. 변경 이력
+
+| 날짜 | 내용 |
+| :--- | :--- |
+| 12/21 | 초안 |
+| 12/21 | 모델 결과 반영: 판정을 이미지 확신도와 센서 이상 조합으로 변경(`fire_score` 삭제), 센서 입력을 감지기 측정값으로 변경하고 특성 6개는 서버가 계산, 박스 라벨 4종과 `class_id` 추가, `reason`·`sensor_abnormal` 추가, `shap`은 준비 전까지 `null` |
+| 12/21 | 센서 모델 연동 정보 반영: SHAP 제공(`judge()` 결과를 목록으로 변환), 첫 기록은 `prev`·`diff`·`gap_min`을 NaN(`null`)으로, 센서 종류 코드(`smoke` → 3, `heat` → 1), 화재 예시 값을 `900`(연기 90%)으로 변경, 전송 간격 주의 추가, 가짜 모델 대신 실제 모델 파일 기준으로 `health` 변경 |
