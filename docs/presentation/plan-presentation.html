@@ -725,7 +725,7 @@ aside{display:none}
 .stage.fb .view section:not(.pg-cv){justify-content:flex-start}
 .stage.fb .fbdim{filter:grayscale(1);opacity:.42}
 .stage.fb .view section:not(.pg-cv){padding-top:calc(48px + var(--ex,0px))}
-.stage.fb .fbdim:hover,.stage.fb .fbdim.fbon{filter:none;opacity:1}
+.stage.fb section:has(.fbdim:hover) .fbdim,.stage.fb section.fbon .fbdim{filter:none;opacity:1}
 .stage{touch-action:pan-y pinch-zoom}
 .sndsw{all:unset;cursor:pointer;display:none;margin-left:auto;margin-right:40px;font-size:24px;font-weight:500;color:#4B5563}
 .sndsw:hover{color:#111827}
@@ -1007,7 +1007,7 @@ function go(n){
   history.replaceState(null,'','#'+(i+1));
   S[i].id==='future'?futRun():futStop();
   sizeShots();if(typeof fbGap==='function')fbGap();
-  document.querySelectorAll('.fbdim.fbon').forEach(x=>x.classList.remove('fbon'));
+  document.querySelectorAll('section.fbon').forEach(x=>x.classList.remove('fbon'));
 }
 let futT=[];
 function futSet(c,k){const f=document.getElementById('fut');if(!f)return;f.className='fut '+c;document.querySelectorAll('.fsteps p').forEach((p,n)=>{p.classList.toggle('on',n+1===k);p.classList.toggle('dn',n+1<k);});}
@@ -1093,7 +1093,7 @@ function fbSet(on){const P=fbPlan();stage.classList.toggle('fb',on);
   document.querySelectorAll('#fbsw button').forEach(b=>b.classList.toggle('on',b.dataset.fb===(on?'1':'0')));
   try{localStorage.setItem('deckFb',on?'1':'0');}catch(_){}
   fit();sizeShots();fbGap();}
-document.addEventListener('touchstart',e=>{const d=e.target.closest&&e.target.closest('.fbdim');document.querySelectorAll('.fbdim.fbon').forEach(x=>{if(x!==d)x.classList.remove('fbon');});if(d&&stage.classList.contains('fb'))d.classList.add('fbon');},{passive:true});
+document.addEventListener('touchstart',e=>{const d=e.target.closest&&e.target.closest('.fbdim'),sec=d&&d.closest('section');document.querySelectorAll('section.fbon').forEach(x=>{if(x!==sec)x.classList.remove('fbon');});if(sec&&stage.classList.contains('fb'))sec.classList.add('fbon');},{passive:true});
 document.querySelectorAll('#fbsw button').forEach(b=>b.onclick=()=>fbSet(b.dataset.fb==='1'));
 addEventListener('resize',()=>{fit();sizeShots();fbGap();});fit();go((parseInt(location.hash.slice(1))||1)-1);
 fbSet((()=>{try{return localStorage.getItem('deckFb')!=='0';}catch(_){return true;}})());
