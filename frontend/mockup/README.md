@@ -1,6 +1,6 @@
 # 관리자 관제 화면 목업 (김대원)
 
-`control-mockup-v46.html` 파일 하나를 브라우저로 열면 됩니다. 사진과 발표 자료가 파일 안에 들어 있어 인터넷 연결 없이 동작합니다 (글꼴만 CDN).
+`index.html` 파일 하나를 브라우저로 열면 됩니다. 웹 주소는 https://edaegam.github.io/safety-119-auto-call/frontend/mockup/ 입니다 (예전 `control-mockup-v40.html` 주소는 여기로 넘어옵니다). 사진과 발표 자료가 파일 안에 들어 있어 인터넷 연결 없이 동작합니다 (글꼴만 CDN).
 
 ## 화면
 
