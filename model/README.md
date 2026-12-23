@@ -3,6 +3,8 @@
 센서 모델(XGBoost)과 이미지 모델(YOLO26n). 학습은 Google Colab에서 실행했다.
 원본 데이터와 모델 가중치는 저장소에 올리지 않는다 (`.gitignore`).
 
+최종 정리: [model_summary.md](model_summary.md)
+
 ## 폴더
 
 ```text
