@@ -26,6 +26,10 @@ python simulator/simulate.py
 
 판정이 예상과 다르면 `!`로 표시합니다.
 
+## 코랩에서 시연
+
+[demo_colab.ipynb](demo_colab.ipynb)를 [코랩에서 열어](https://colab.research.google.com/github/EDaegam/safety-119-auto-call/blob/main/simulator/demo_colab.ipynb) 차례로 실행합니다. PC에 설치할 것은 없고, 모델 파일이 있는 구글 계정이 필요합니다.
+
 ## 시연 데이터 (`data/sample/`)
 
 - `demo.csv`: 시나리오별 기록. `value`는 원래 측정값(연기 90% → `900`), `minute`은 측정 간격(분)
