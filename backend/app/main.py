@@ -18,7 +18,7 @@ from starlette.exceptions import HTTPException
 from . import config
 from .db import Database
 from .features import make_features
-from .judge import decide
+from .judge import decide, truncate
 from .predictors import load_models
 
 IMAGE_TYPES = {"JPEG": (".jpg", "image/jpeg"), "PNG": (".png", "image/png")}
@@ -189,6 +189,8 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
         measured = parse_time(measured_at, "measured_at")
         data, picture, ext = read_image(image)
         boxes = app.state.image_model.predict(picture, image.filename or "")
+        for box in boxes:
+            box["confidence"] = truncate(box["confidence"])
         boxes.sort(key=lambda b: -b["confidence"])
         image_score = boxes[0]["confidence"] if boxes else 0.0
 
@@ -203,6 +205,7 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
                 history = [(datetime.fromisoformat(r["measured_at"]), r["value"]) for r in reversed(rows)]
                 features = make_features(value, sensor_type, measured, history)
                 sensor_score, contribs = app.state.sensor_model.predict(features)
+                sensor_score = truncate(sensor_score)
                 decision, abnormal, reason = decide(image_score, sensor_score)
                 shap = contribs and sorted(
                     ({"feature": f, "value": clean(features[f]), "contribution": round(c, 3)}
@@ -218,10 +221,9 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
                      "NORMAL" if decision == "NORMAL" else "WAITING")).lastrowid
                 conn.execute(
                     "INSERT INTO judgments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (event_id, decision, reason, round(image_score, 4), round(sensor_score, 4), abnormal,
+                    (event_id, decision, reason, image_score, sensor_score, abnormal,
                      json.dumps({f: clean(v) for f, v in features.items()}),
-                     json.dumps([{**b, "confidence": round(b["confidence"], 4),
-                                  **{k: round(b[k]) for k in "xywh"}} for b in boxes]),
+                     json.dumps([{**b, **{k: round(b[k]) for k in "xywh"}} for b in boxes]),
                      json.dumps(shap) if shap else None,
                      json.dumps({"image": app.state.image_model.version,
                                  "sensor": app.state.sensor_model.version})))
@@ -294,6 +296,10 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
                                    (report["event_id"],)).fetchall()
         return {"receipt_no": receipt_no, "event_id": report["event_id"], "status": report["status"],
                 "history": [dict(h) for h in history]}
+
+    @app.get("/", include_in_schema=False)
+    def demo_page():
+        return FileResponse(FilePath(__file__).parent / "static" / "index.html", media_type="text/html")
 
     @app.get("/api/health", summary="서버와 모델 상태")
     def health():

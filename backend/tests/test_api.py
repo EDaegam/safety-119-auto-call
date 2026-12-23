@@ -111,6 +111,11 @@ def test_simultaneous_confirms_issue_one_receipt(client, send):
     assert {r.status_code for r in results} == {201, 409}
 
 
+def test_demo_page(client):
+    res = client.get("/")
+    assert res.status_code == 200 and "시연 화면" in res.text
+
+
 def test_stub_is_reported(client, send):
     assert client.get("/api/health").json() == {"status": "ok", "models": {"image": "stub", "sensor": "stub"}}
     judgment = send().json()["judgment"]

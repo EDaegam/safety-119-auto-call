@@ -2,6 +2,11 @@
 from .config import IMAGE_REPORT, IMAGE_REVIEW, SENSOR_ABNORMAL
 
 
+def truncate(score: float) -> float:
+    """소수 넷째 자리까지 버린다. 반올림하면 기준값을 넘지 않은 점수가 넘은 것처럼 보일 수 있다."""
+    return int(score * 10000 + 1e-6) / 10000
+
+
 def decide(image_score: float, sensor_score: float) -> tuple[str, bool, str]:
     """(판정, 센서 이상 여부, 이유)"""
     abnormal = sensor_score >= SENSOR_ABNORMAL
