@@ -301,6 +301,14 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
     def demo_page():
         return FileResponse(FilePath(__file__).parent / "static" / "index.html", media_type="text/html")
 
+    @app.get("/api/samples/{name}", include_in_schema=False)
+    def sample_image(name: Literal["fire.jpg", "normal.jpg"]):
+        """시연 화면의 시뮬레이터 버튼이 보낼 예시 사진."""
+        path = config.SAMPLE_IMAGE_DIR / name
+        if not path.exists():
+            raise ApiError(404, "SAMPLE_NOT_FOUND", f"예시 사진이 없습니다: data/sample/images/{name}")
+        return FileResponse(path, media_type="image/jpeg")
+
     @app.get("/api/health", summary="서버와 모델 상태")
     def health():
         return {"status": "ok", "models": {"image": app.state.image_model.state,
