@@ -1,0 +1,306 @@
+"""안전 감지 자동화 119 호출 서비스 API. 명세는 backend/API.md."""
+import io
+import json
+import math
+import uuid
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path as FilePath
+from typing import Annotated, Literal
+
+from fastapi import Body, FastAPI, File, Form, Path, Query, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from PIL import Image
+from starlette.exceptions import HTTPException
+
+from . import config
+from .db import Database
+from .features import make_features
+from .judge import decide
+from .predictors import load_models
+
+IMAGE_TYPES = {"JPEG": (".jpg", "image/jpeg"), "PNG": (".png", "image/png")}
+
+EVENT_SQL = """
+SELECT e.*, s.detector_id, s.sensor_type, s.value, s.measured_at,
+       j.decision, j.reason, j.image_score, j.sensor_score, j.sensor_abnormal,
+       j.features, j.boxes, j.shap, j.model_version, r.receipt_no
+FROM events e
+JOIN sensor_readings s ON s.id = e.reading_id
+JOIN judgments j ON j.event_id = e.id
+LEFT JOIN reports r ON r.event_id = e.id
+"""
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, code: str, message: str):
+        self.status, self.code, self.message = status, code, message
+
+
+def error_response(status: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse({"error": {"code": code, "message": message}}, status)
+
+
+def to_kst(value: datetime) -> datetime:
+    """시간대가 없으면 한국 시간으로 본다."""
+    return (value.replace(tzinfo=config.KST) if value.tzinfo is None
+            else value.astimezone(config.KST)).replace(microsecond=0)
+
+
+def parse_time(text: str, field: str) -> datetime:
+    try:
+        # 주소에 +09:00을 그대로 쓰면 +가 공백으로 바뀌어 들어온다
+        return to_kst(datetime.fromisoformat(text.strip().replace(" 09:00", "+09:00")))
+    except (ValueError, OverflowError):
+        raise ApiError(400, "INVALID_INPUT", f"{field}: 시간 형식이 아닙니다 (예: 2026-12-24T14:03:21+09:00)")
+
+
+def now() -> datetime:
+    return to_kst(datetime.now(config.KST))
+
+
+def read_image(upload: UploadFile) -> tuple[bytes, Image.Image, str]:
+    """(원본 바이트, 디코딩한 사진, 확장자)"""
+    data = upload.file.read(config.MAX_IMAGE_BYTES + 1)
+    if len(data) > config.MAX_IMAGE_BYTES:
+        raise ApiError(400, "INVALID_INPUT", "image: 10MB 이하만 받습니다")
+    try:
+        image = Image.open(io.BytesIO(data), formats=list(IMAGE_TYPES))
+        ext = IMAGE_TYPES[image.format][0]
+        return data, image.convert("RGB"), ext
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        raise ApiError(400, "INVALID_INPUT", "image: 열 수 있는 jpg 또는 png 사진이 아닙니다")
+
+
+def clean(number: float, digits: int = 4) -> float | None:
+    """JSON에 넣을 수 있게 NaN은 null로 바꾸고 0.1을 곱하며 생긴 오차를 없앤다."""
+    return None if math.isnan(number) else round(number, digits)
+
+
+def get_event(conn, event_id: int):
+    row = conn.execute(EVENT_SQL + " WHERE e.id = ?", (event_id,)).fetchone()
+    if row is None:
+        raise ApiError(404, "EVENT_NOT_FOUND", f"이벤트 {event_id}를 찾을 수 없습니다")
+    return row
+
+
+def event_summary(row) -> dict:
+    return {
+        "id": row["id"],
+        "zone_id": row["zone_id"],
+        "detector_id": row["detector_id"],
+        "measured_at": row["measured_at"],
+        "received_at": row["received_at"],
+        "decision": row["decision"],
+        "image_score": row["image_score"],
+        "sensor_abnormal": bool(row["sensor_abnormal"]),
+        "status": row["status"],
+        "receipt_no": row["receipt_no"],
+    }
+
+
+def event_detail(row) -> dict:
+    return {
+        "id": row["id"],
+        "zone_id": row["zone_id"],
+        "measured_at": row["measured_at"],
+        "received_at": row["received_at"],
+        "sensor": {
+            "detector_id": row["detector_id"],
+            "sensor_type": row["sensor_type"],
+            "value": row["value"],
+            "features": json.loads(row["features"]),
+        },
+        "image_url": f"/api/events/{row['id']}/image",
+        "status": row["status"],
+        "judgment": {
+            "decision": row["decision"],
+            "reason": row["reason"],
+            "image_score": row["image_score"],
+            "sensor_score": row["sensor_score"],
+            "sensor_abnormal": bool(row["sensor_abnormal"]),
+            "boxes": json.loads(row["boxes"]),
+            "shap": json.loads(row["shap"]) if row["shap"] else None,
+            "model_version": json.loads(row["model_version"]),
+        },
+        "receipt_no": row["receipt_no"],
+    }
+
+
+def add_history(conn, event_id: int, at: str, action: str, actor: str, detail: str) -> None:
+    conn.execute("INSERT INTO event_history (event_id, at, action, actor, detail) VALUES (?, ?, ?, ?, ?)",
+                 (event_id, at, action, actor, detail))
+
+
+def close_waiting(conn, event_id: int, status: str) -> None:
+    """확인 대기 중인 이벤트만 다음 상태로 바꾼다."""
+    row = get_event(conn, event_id)
+    if row["status"] != "WAITING":
+        raise ApiError(409, "ALREADY_HANDLED",
+                       f"이벤트 {event_id}는 확인 대기 상태가 아닙니다 (현재 {row['status']})")
+    conn.execute("UPDATE events SET status = ? WHERE id = ?", (status, event_id))
+
+
+EventId = Annotated[int, Path(ge=1, le=2**63 - 1)]
+Text = Annotated[str, Form(min_length=1, max_length=100)]
+Operator = Annotated[str, Body(min_length=1, max_length=100)]
+
+
+def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = config.MODEL_DIR) -> FastAPI:
+    image_dir = data_dir / "images"
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        image_dir.mkdir(parents=True, exist_ok=True)
+        app.state.db = Database(data_dir / "app.db")
+        app.state.image_model, app.state.sensor_model = load_models(model_dir)
+        yield
+
+    app = FastAPI(title="안전 감지 자동화 119 호출 서비스", lifespan=lifespan)
+    app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS,
+                       allow_methods=["GET", "POST"], allow_headers=["*"])
+
+    @app.exception_handler(ApiError)
+    async def on_api_error(request: Request, exc: ApiError):
+        return error_response(exc.status, exc.code, exc.message)
+
+    @app.exception_handler(RequestValidationError)
+    async def on_invalid(request: Request, exc: RequestValidationError):
+        first = exc.errors()[0]
+        field = ".".join(str(p) for p in first["loc"][1:]) or "요청"
+        return error_response(400, "INVALID_INPUT", f"{field}: {first['msg']}")
+
+    @app.exception_handler(HTTPException)
+    async def on_http_error(request: Request, exc: HTTPException):
+        code = {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}.get(exc.status_code, "HTTP_ERROR")
+        return error_response(exc.status_code, code, str(exc.detail))
+
+    @app.post("/api/events", status_code=201, summary="센서 측정값과 사진을 받아 판정")
+    def create_event(
+        detector_id: Text,
+        sensor_type: Annotated[Literal["smoke", "heat"], Form()],
+        value: Annotated[float, Form(allow_inf_nan=False, description="원래 측정값 (연기 90% → 900)")],
+        measured_at: Text,
+        zone_id: Text,
+        image: Annotated[UploadFile, File(description="jpg 또는 png")],
+    ):
+        measured = parse_time(measured_at, "measured_at")
+        data, picture, ext = read_image(image)
+        boxes = app.state.image_model.predict(picture, image.filename or "")
+        boxes.sort(key=lambda b: -b["confidence"])
+        image_score = boxes[0]["confidence"] if boxes else 0.0
+
+        image_path = image_dir / f"{uuid.uuid4().hex}{ext}"
+        image_path.write_bytes(data)
+        try:
+            # 같은 감지기의 기록이 동시에 들어와도 이전 값을 빠뜨리지 않게 잠금 안에서 읽고 쓴다
+            with app.state.db.connect(write=True) as conn:
+                rows = conn.execute(
+                    "SELECT measured_at, value FROM sensor_readings WHERE detector_id = ? AND measured_at <= ? "
+                    "ORDER BY measured_at DESC, id DESC LIMIT 2", (detector_id, measured.isoformat())).fetchall()
+                history = [(datetime.fromisoformat(r["measured_at"]), r["value"]) for r in reversed(rows)]
+                features = make_features(value, sensor_type, measured, history)
+                sensor_score, contribs = app.state.sensor_model.predict(features)
+                decision, abnormal, reason = decide(image_score, sensor_score)
+                shap = contribs and sorted(
+                    ({"feature": f, "value": clean(features[f]), "contribution": round(c, 3)}
+                     for f, c in contribs.items()), key=lambda s: -abs(s["contribution"]))
+
+                received = now().isoformat()
+                reading_id = conn.execute(
+                    "INSERT INTO sensor_readings (detector_id, sensor_type, value, measured_at) VALUES (?, ?, ?, ?)",
+                    (detector_id, sensor_type, value, measured.isoformat())).lastrowid
+                event_id = conn.execute(
+                    "INSERT INTO events (reading_id, zone_id, image_file, received_at, status) VALUES (?, ?, ?, ?, ?)",
+                    (reading_id, zone_id, image_path.name, received,
+                     "NORMAL" if decision == "NORMAL" else "WAITING")).lastrowid
+                conn.execute(
+                    "INSERT INTO judgments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (event_id, decision, reason, round(image_score, 4), round(sensor_score, 4), abnormal,
+                     json.dumps({f: clean(v) for f, v in features.items()}),
+                     json.dumps([{**b, "confidence": round(b["confidence"], 4),
+                                  **{k: round(b[k]) for k in "xywh"}} for b in boxes]),
+                     json.dumps(shap) if shap else None,
+                     json.dumps({"image": app.state.image_model.version,
+                                 "sensor": app.state.sensor_model.version})))
+                add_history(conn, event_id, received, "DETECTED", "system", f"{decision}: {reason}")
+                return event_detail(get_event(conn, event_id))
+        except BaseException:
+            image_path.unlink(missing_ok=True)
+            raise
+
+    @app.get("/api/events", summary="이벤트 목록 (최신순)")
+    def list_events(
+        status: Literal["WAITING", "CONFIRMED", "DISMISSED", "NORMAL"] | None = None,
+        since: Annotated[str | None, Query(description="이 시각부터 받은 이벤트만")] = None,
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    ):
+        where, params = [], []
+        if status:
+            where.append("e.status = ?")
+            params.append(status)
+        if since:
+            where.append("e.received_at >= ?")
+            params.append(parse_time(since, "since").isoformat())
+        sql = EVENT_SQL + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY e.id DESC LIMIT ?"
+        with app.state.db.connect() as conn:
+            return [event_summary(r) for r in conn.execute(sql, (*params, limit))]
+
+    @app.get("/api/events/{event_id}", summary="이벤트 상세와 판정 근거")
+    def read_event(event_id: EventId):
+        with app.state.db.connect() as conn:
+            return event_detail(get_event(conn, event_id))
+
+    @app.get("/api/events/{event_id}/image", summary="원본 사진", response_class=FileResponse)
+    def read_event_image(event_id: EventId):
+        with app.state.db.connect() as conn:
+            name = get_event(conn, event_id)["image_file"]
+        path = image_dir / name
+        if not path.exists():
+            raise ApiError(404, "IMAGE_NOT_FOUND", f"이벤트 {event_id}의 사진 파일이 없습니다")
+        return FileResponse(path, media_type=dict(IMAGE_TYPES.values())[path.suffix])
+
+    @app.post("/api/events/{event_id}/confirm", status_code=201, summary="관리자 확인 후 모의 접수")
+    def confirm_event(event_id: EventId, operator: Operator,
+                      memo: Annotated[str | None, Body(max_length=500)] = None):
+        at = now()
+        with app.state.db.connect(write=True) as conn:
+            close_waiting(conn, event_id, "CONFIRMED")
+            prefix = f"119-{at:%Y%m%d}-"
+            count = conn.execute("SELECT COUNT(*) FROM reports WHERE receipt_no LIKE ?", (prefix + "%",)).fetchone()[0]
+            receipt_no = f"{prefix}{count + 1:04d}"
+            conn.execute("INSERT INTO reports VALUES (?, ?, 'RECEIVED', ?)", (receipt_no, event_id, at.isoformat()))
+            add_history(conn, event_id, at.isoformat(), "CONFIRMED", operator, memo or "")
+            add_history(conn, event_id, at.isoformat(), "RECEIVED", "system", "모의 119 접수")
+        return {"receipt_no": receipt_no, "status": "RECEIVED", "received_at": at.isoformat()}
+
+    @app.post("/api/events/{event_id}/dismiss", summary="오탐 처리")
+    def dismiss_event(event_id: EventId, operator: Operator,
+                      reason: Annotated[str, Body(min_length=1, max_length=500)]):
+        with app.state.db.connect(write=True) as conn:
+            close_waiting(conn, event_id, "DISMISSED")
+            add_history(conn, event_id, now().isoformat(), "DISMISSED", operator, reason)
+            return event_detail(get_event(conn, event_id))
+
+    @app.get("/api/reports/{receipt_no}", summary="접수번호로 상태와 처리 이력 조회")
+    def read_report(receipt_no: str):
+        with app.state.db.connect() as conn:
+            report = conn.execute("SELECT * FROM reports WHERE receipt_no = ?", (receipt_no,)).fetchone()
+            if report is None:
+                raise ApiError(404, "REPORT_NOT_FOUND", f"접수번호 {receipt_no}를 찾을 수 없습니다")
+            history = conn.execute("SELECT at, action, actor, detail FROM event_history WHERE event_id = ? ORDER BY id",
+                                   (report["event_id"],)).fetchall()
+        return {"receipt_no": receipt_no, "event_id": report["event_id"], "status": report["status"],
+                "history": [dict(h) for h in history]}
+
+    @app.get("/api/health", summary="서버와 모델 상태")
+    def health():
+        return {"status": "ok", "models": {"image": app.state.image_model.state,
+                                           "sensor": app.state.sensor_model.state}}
+
+    return app
+
+
+app = create_app()

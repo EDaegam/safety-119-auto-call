@@ -1,0 +1,17 @@
+"""경로와 기준값. 경로는 환경 변수로 바꿀 수 있다."""
+import os
+from datetime import timedelta, timezone
+from pathlib import Path
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = Path(os.getenv("DATA_DIR", BACKEND_DIR / "data"))
+MODEL_DIR = Path(os.getenv("MODEL_DIR", BACKEND_DIR / "models"))
+CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*").split(",")
+
+KST = timezone(timedelta(hours=9))
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+
+# 판정 기준 (API.md 2장)
+IMAGE_REVIEW = 0.15
+IMAGE_REPORT = 0.5
+SENSOR_ABNORMAL = 0.5
