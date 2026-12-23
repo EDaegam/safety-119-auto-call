@@ -6,6 +6,7 @@ from pathlib import Path
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("DATA_DIR", BACKEND_DIR / "data"))
 MODEL_DIR = Path(os.getenv("MODEL_DIR", BACKEND_DIR / "models"))
+SAMPLE_IMAGE_DIR = BACKEND_DIR.parent / "data" / "sample" / "images"
 CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*").split(",")
 
 KST = timezone(timedelta(hours=9))

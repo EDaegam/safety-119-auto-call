@@ -49,6 +49,19 @@
   .sub { color: var(--ink-2); font-size: 14px; }
   .empty { padding: 28px 20px; color: var(--ink-2); }
 
+  #sim { padding: 16px 20px; border-bottom: 1px solid var(--line); }
+  #sim .sub { margin: 2px 0 12px; }
+  #sim .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #sim .fire { border-color: var(--fire); color: #ff927e; }
+  #own { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 8px; }
+  #own .pick { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #own label { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr 40px; gap: 10px; align-items: center; font-size: 14px; color: var(--ink-2); }
+  #own input[type=range] { height: 24px; padding: 0; border: 0; background: none; accent-color: #ff7a62; }
+  #own output { text-align: right; color: var(--ink); }
+  #simState { margin-top: 8px; font-size: 14px; color: var(--ink-2); }
+  #simState:empty { display: none; }
+  #simState.error { color: #ff927e; }
+
   .badge { font-weight: 700; white-space: nowrap; }
   .badge i { display: none; }
   .REPORT { color: #ff927e; } .REVIEW { color: #ffcc7c; } .NORMAL { color: #d0d0d0; }
@@ -94,7 +107,7 @@
     main { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
     .panel { min-height: 0; overflow: auto; scrollbar-color: #555 transparent; }
     main > .panel:first-child { display: flex; flex-direction: column; overflow: hidden; }
-    .list-head { flex: none; }
+    .list-head, #sim { flex: none; }
     #events { flex: 1; min-height: 0; max-height: none; }
     .cols > div:first-child { --rest: 475px; }
     .cols > div:first-child:has(.history) { --rest: 575px; }
@@ -124,6 +137,23 @@
 <div id="banner" role="status" hidden></div>
 <main>
   <section class="panel">
+    <div id="sim">
+      <h2>시뮬레이터</h2>
+      <p class="sub">현장 대신 센서 값과 사진을 보냅니다</p>
+      <div class="buttons">
+        <button type="button" class="fire" data-scenario="fire">화재 발생</button>
+        <button type="button" data-scenario="camera">사진만 이상</button>
+        <button type="button" data-scenario="sensor">센서만 이상</button>
+        <button type="button" data-scenario="normal">정상</button>
+      </div>
+      <form id="own">
+        <input id="file" type="file" accept="image/*" aria-label="보낼 사진" hidden>
+        <button type="button" class="pick" id="pick">내 사진 고르기</button>
+        <button id="send" disabled>보내기</button>
+        <label>연기 <input id="smoke" type="range" min="0" max="100" step="5" value="90"><output id="smokeOut">90%</output></label>
+      </form>
+      <p id="simState" role="status"></p>
+    </div>
     <div class="list-head"><h2>감지 이벤트</h2><label><input type="checkbox" id="all"> 정상도 보기</label></div>
     <ul id="events"></ul>
   </section>
@@ -168,7 +198,7 @@ function renderList() {
       h("div", { className: "row" }, e.zone_id, h("span", { className: "sub" }, STATUS[e.status])));
     button.setAttribute("aria-current", e.id === shown?.id);
     return h("li", {}, button);
-  }) : [h("li", { className: "empty" }, "아직 감지된 이상이 없습니다. 시뮬레이터를 실행하면 여기에 나타납니다.")]));
+  }) : [h("li", { className: "empty" }, "아직 감지된 이상이 없습니다. 시뮬레이터 버튼을 누르면 여기에 나타납니다.")]));
 }
 
 function photo(e) {
@@ -303,6 +333,71 @@ async function refresh() {
     $("banner").textContent = "서버와 연결이 끊겼습니다. 다시 연결하는 중입니다.";
   }
 }
+
+// 시뮬레이터: 정상 기록 1건을 먼저 보내고 이어서 상황을 보낸다 (모델이 직전 값과의 차이를 본다)
+const SCENARIO = {   // [구역, 감지기, 종류, 직전 값, 현재 값, 사진]. 값은 원래 측정값 (90% → 900)
+  fire: ["A동-3층", "SD-0301", "smoke", 0, 900, "fire.jpg"],
+  camera: ["A동-2층", "SD-0201", "smoke", 0, 0, "fire.jpg"],
+  sensor: ["B동-1층", "HD-0101", "heat", 240, 900, "normal.jpg"],
+  normal: ["B동-1층", "SD-0102", "smoke", 0, 0, "normal.jpg"],
+};
+const kst = ms => new Date(ms + 9 * 3600e3).toISOString().slice(0, 19) + "+09:00";
+
+async function sample(name) {
+  const res = await fetch(`/api/samples/${name}`);
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error?.message ?? "예시 사진을 불러오지 못했습니다");
+  return res.blob();
+}
+
+// 휴대폰 사진의 회전 정보와 WEBP 같은 형식을 서버가 받는 똑바로 선 JPEG로 맞춘다
+async function toJpeg(file) {
+  const bitmap = await createImageBitmap(file).catch(() => { throw new Error("열 수 없는 사진입니다. JPG나 PNG를 골라 주세요."); });
+  const scale = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height));
+  const canvas = h("canvas", { width: Math.round(bitmap.width * scale), height: Math.round(bitmap.height * scale) });
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return new Promise(done => canvas.toBlob(done, "image/jpeg", 0.95));
+}
+
+async function simulate([zone, detector, type, before, value, name], file) {
+  const controls = [...document.querySelectorAll("#sim button, #sim input")], say = $("simState");
+  controls.forEach(c => c.disabled = true);
+  say.className = "";
+  say.textContent = "센서 값과 사진을 보내고 판정하는 중입니다";
+  try {
+    const at = Date.now(), id = `${detector}-${kst(at).slice(11, 19).replaceAll(":", "")}`;   // 누를 때마다 새 감지기로 본다
+    const post = async (value, minutes, image, imageName) => {
+      const form = new FormData();
+      Object.entries({ detector_id: id, sensor_type: type, value, zone_id: zone, measured_at: kst(at - minutes * 60e3) })
+        .forEach(([k, v]) => form.append(k, v));
+      form.append("image", image, imageName);
+      const res = await fetch("/api/events", { method: "POST", body: form });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error?.message ?? `서버 오류 (${res.status})`);
+      return data;
+    };
+    const image = file ? await toJpeg(file) : await sample(name);
+    await post(before, 10, await sample("normal.jpg"), "normal.jpg");
+    const event = await post(value, 0, image, file ? file.name : name);
+    await refresh();
+    await open(event.id);
+    say.textContent = `판정 결과: ${DECISION[event.judgment.decision][0]}`;
+  } catch (err) {
+    say.className = "error";
+    say.textContent = err instanceof TypeError ? "서버에 연결할 수 없습니다" : err.message;
+  } finally {
+    controls.forEach(c => c.disabled = false);
+    $("send").disabled = !$("file").files.length;
+  }
+}
+
+document.querySelectorAll("[data-scenario]").forEach(b => b.onclick = () => simulate(SCENARIO[b.dataset.scenario]));
+$("pick").onclick = () => $("file").click();
+$("file").onchange = () => {
+  $("pick").textContent = $("file").files[0]?.name ?? "내 사진 고르기";
+  $("send").disabled = !$("file").files.length;
+};
+$("smoke").oninput = () => $("smokeOut").textContent = `${$("smoke").value}%`;
+$("own").onsubmit = e => { e.preventDefault(); simulate(["A동-1층", "SD-0101", "smoke", 0, $("smoke").value * 10], $("file").files[0]); };
 
 $("all").onchange = renderList;
 $("lookup").onsubmit = e => { e.preventDefault(); lookup($("receipt").value.trim()); };

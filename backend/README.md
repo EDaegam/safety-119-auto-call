@@ -10,7 +10,7 @@ python -m venv .venv
 .venv\Scripts\python -m uvicorn app.main:app --port 8000
 ```
 
-- 시연 화면: http://localhost:8000 (이벤트 목록, 사진 박스, SHAP, 확인·오탐 처리, 접수 조회)
+- 시연 화면: http://localhost:8000 (시뮬레이터 버튼, 이벤트 목록, 사진 박스, SHAP, 확인·오탐 처리, 접수 조회)
 - API를 눌러 볼 수 있는 화면: http://localhost:8000/docs
 - 다른 PC에서 접속하려면 `--host 0.0.0.0`을 붙입니다. 로그인 기능이 없으므로 시연할 때 같은 네트워크에서만 씁니다.
 - DB와 받은 사진은 `data/`에 저장됩니다. 서버를 끄고 이 폴더를 지우면 처음 상태로 돌아갑니다.

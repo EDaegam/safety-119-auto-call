@@ -116,6 +116,13 @@ def test_demo_page(client):
     assert res.status_code == 200 and "시연 화면" in res.text
 
 
+def test_sample_images(client):
+    for name in ("fire.jpg", "normal.jpg"):
+        res = client.get(f"/api/samples/{name}")
+        assert res.status_code == 200 and res.content[:2] == b"\xff\xd8"
+    assert client.get("/api/samples/other.jpg").status_code == 400
+
+
 def test_stub_is_reported(client, send):
     assert client.get("/api/health").json() == {"status": "ok", "models": {"image": "stub", "sensor": "stub"}}
     judgment = send().json()["judgment"]
