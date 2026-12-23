@@ -1,0 +1,13 @@
+scenario,minute,detector_id,sensor_type,value,zone_id,image,expected
+fire,0,SD-0301,smoke,0,A동-3층,normal.jpg,NORMAL
+fire,10,SD-0301,smoke,0,A동-3층,normal.jpg,NORMAL
+fire,20,SD-0301,smoke,900,A동-3층,fire.jpg,REPORT
+camera,0,SD-0201,smoke,0,A동-2층,normal.jpg,NORMAL
+camera,10,SD-0201,smoke,0,A동-2층,normal.jpg,NORMAL
+camera,20,SD-0201,smoke,0,A동-2층,fire.jpg,REVIEW
+sensor,0,HD-0101,heat,241,B동-1층,normal.jpg,NORMAL
+sensor,10,HD-0101,heat,240,B동-1층,normal.jpg,NORMAL
+sensor,20,HD-0101,heat,900,B동-1층,normal.jpg,REVIEW
+normal,0,SD-0102,smoke,0,B동-1층,normal.jpg,NORMAL
+normal,10,SD-0102,smoke,0,B동-1층,normal.jpg,NORMAL
+normal,20,SD-0102,smoke,0,B동-1층,normal.jpg,NORMAL
