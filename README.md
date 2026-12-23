@@ -62,7 +62,7 @@ safety-119-auto-call/
 - 브랜치는 최신 `main`에서 만들고 PR의 base도 `main`으로 둡니다.
 - 브랜치 이름은 `feat/<이름>-<내용>`입니다. 예: `feat/yena-sensor-model`, `feat/seolhye-api`, `feat/daewon-admin`
 - PR 리뷰어는 나머지 두 명으로 지정합니다. **한 명만 승인하면 병합할 수 있습니다.**
-- 원본 데이터·모델 가중치·`.env`는 올리지 않습니다 (`.gitignore`에 등록됨).
+- 원본 데이터·학습 중간 가중치·`.env`는 올리지 않습니다 (`.gitignore`에 등록됨). 최종 모델 파일 2개만 `model/weights/`에 있습니다.
 
 ```bash
 git checkout main

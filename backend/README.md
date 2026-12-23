@@ -17,9 +17,9 @@ python -m venv .venv
 
 ## 모델 파일
 
-`models/` 폴더를 만들어 아래 파일을 넣고 서버를 다시 켭니다. Git에는 올라가지 않습니다.
+`models/` 폴더를 만들어 저장소의 `model/weights/`에 있는 아래 파일을 복사해 넣고 서버를 다시 켭니다. `models/`는 Git에 올라가지 않습니다.
 
-| 파일 | 위치 (예나님 구글 드라이브) | 추가 설치 |
+| 파일 | 원본 위치 (예나님 구글 드라이브) | 추가 설치 |
 | :--- | :--- | :--- |
 | `sensor_model_xgb.json` | `sensor_model/` | Microsoft Visual C++ 재배포 패키지 (x64) |
 | `best.pt` | `yolo_runs/fire5_weld_ft10/weights/` | 위 패키지, `pip install -r requirements-image.txt` |
