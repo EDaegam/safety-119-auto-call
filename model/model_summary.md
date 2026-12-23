@@ -101,7 +101,7 @@
 
 ## 6. 모델 파일
 
-가중치는 저장소에 올리지 않고 구글 드라이브로 공유한다. 데이터 출처와 코드 설명은 [README.md](README.md)에 있다.
+최종 모델 파일은 저장소의 `model/weights/`에 있다. 데이터 출처와 코드 설명은 [README.md](README.md)에 있다.
 
-- 센서: `sensor_model/sensor_model_xgb.json`
-- 이미지: `yolo_runs/fire5_weld_ft10/weights/best.pt`
+- 센서: `weights/sensor_model_xgb.json`
+- 이미지: `weights/best.pt` (`fire5_weld_ft10`)
