@@ -1,0 +1,2 @@
+# 루트 .gitignore는 *.pt를 막는다. 최종 이미지 모델만 예외로 올린다.
+!/weights/best.pt

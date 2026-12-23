@@ -1,7 +1,7 @@
 # model (조예나)
 
 센서 모델(XGBoost)과 이미지 모델(YOLO26n). 학습은 Google Colab에서 실행했다.
-원본 데이터와 모델 가중치는 저장소에 올리지 않는다 (`.gitignore`).
+원본 데이터는 저장소에 올리지 않는다. 최종 모델 파일 2개만 `weights/`에 올린다.
 
 최종 정리: [model_summary.md](model_summary.md)
 
@@ -10,7 +10,8 @@
 ```text
 model/
 ├── sensor/   센서 모델: 대전 화재 센서 데이터, XGBoost
-└── image/    이미지 모델: D-Fire + Home fire, YOLO26n 4단계
+├── image/    이미지 모델: D-Fire + Home fire, YOLO26n 4단계
+└── weights/  최종 모델 파일: best.pt, sensor_model_xgb.json
 ```
 
 ## 센서 모델 (XGBoost)
@@ -49,7 +50,9 @@ model/
 | `colab_yolo_7_retrain_weld.py` | 용접 이미지 추가 재학습 + 이전 모델과 비교 |
 | `colab_yolo_8_resume_all.py` | 런타임이 끊겼을 때 데이터 준비 + 재학습 이어서 하기 |
 
-## 가중치 위치 (구글 드라이브, 예나 계정)
+## 가중치 위치
+
+저장소의 `weights/`에 최종 모델 파일이 있다. 원본은 구글 드라이브(예나 계정)에 있다.
 
 - 센서: `MyDrive/sensor_model/sensor_model_xgb.json`, `sensor_model_info.json`
 - 이미지 (최종): `MyDrive/yolo_runs/fire5_weld_ft10/weights/best.pt`
