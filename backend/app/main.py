@@ -24,7 +24,7 @@ from .predictors import load_models
 IMAGE_TYPES = {"JPEG": (".jpg", "image/jpeg"), "PNG": (".png", "image/png")}
 
 EVENT_SQL = """
-SELECT e.id, e.zone_id, e.status, e.received_at, e.last_received_at, e.detected_count, e.merged_into,
+SELECT e.id, e.zone_id, e.status, e.received_at, e.last_received_at, e.detected_count, e.merged_into, e.dismiss_cause,
        d.image_file, s.detector_id, s.sensor_type, s.value, s.measured_at,
        j.decision, j.reason, j.image_score, j.sensor_score, j.sensor_abnormal,
        j.features, j.boxes, j.shap, j.model_version, r.receipt_no
@@ -124,6 +124,7 @@ def event_detail(row) -> dict:
         "last_received_at": row["last_received_at"],
         "detected_count": row["detected_count"],
         "merged_into": row["merged_into"],
+        "dismiss_cause": row["dismiss_cause"],
         "sensor": {
             "detector_id": row["detector_id"],
             "sensor_type": row["sensor_type"],
@@ -182,6 +183,7 @@ def close_waiting(conn, event_id: int, status: str) -> None:
 
 EventId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 Text = Annotated[str, Form(min_length=1, max_length=100)]
+DismissCause = Literal["WELDING", "LIGHT", "STEAM_DUST", "SENSOR_FAULT", "OTHER"]
 Operator = Annotated[str, Body(min_length=1, max_length=100)]
 
 
@@ -327,10 +329,13 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
 
     @app.post("/api/events/{event_id}/dismiss", summary="오탐 처리")
     def dismiss_event(event_id: EventId, operator: Operator,
-                      reason: Annotated[str, Body(min_length=1, max_length=500)]):
+                      cause: Annotated[DismissCause, Body(description="오탐 원인. 통계에 쓴다")],
+                      reason: Annotated[str | None, Body(max_length=500)] = None):
         with app.state.db.connect(write=True) as conn:
             close_waiting(conn, event_id, "DISMISSED")
-            add_history(conn, event_id, now().isoformat(), "DISMISSED", operator, reason)
+            conn.execute("UPDATE events SET dismiss_cause = ? WHERE id = ?", (cause, event_id))
+            detail = " · ".join(filter(None, [config.DISMISS_CAUSES[cause], reason]))
+            add_history(conn, event_id, now().isoformat(), "DISMISSED", operator, detail)
             return event_detail(get_event(conn, event_id))
 
     @app.get("/api/reports/{receipt_no}", summary="접수번호로 상태와 처리 이력 조회")
@@ -343,6 +348,21 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
                                    (report["event_id"],)).fetchall()
         return {"receipt_no": receipt_no, "event_id": report["event_id"], "status": report["status"],
                 "history": [dict(h) for h in history]}
+
+    @app.get("/api/stats", summary="구역별 알림 수와 오탐 원인")
+    def read_stats():
+        with app.state.db.connect() as conn:
+            zones = conn.execute("""
+                SELECT zone_id, COUNT(*) AS alerts, SUM(detected_count) AS detections,
+                       SUM(status = 'CONFIRMED') AS confirmed, SUM(status = 'DISMISSED') AS dismissed,
+                       SUM(status = 'WAITING') AS waiting
+                FROM events WHERE status IN ('WAITING', 'CONFIRMED', 'DISMISSED')
+                GROUP BY zone_id ORDER BY alerts DESC, zone_id""").fetchall()
+            causes = conn.execute("""
+                SELECT dismiss_cause AS cause, COUNT(*) AS count FROM events
+                WHERE status = 'DISMISSED' GROUP BY dismiss_cause ORDER BY count DESC, cause""").fetchall()
+        return {"zones": [dict(z) for z in zones],
+                "causes": [{**dict(c), "label": config.DISMISS_CAUSES.get(c["cause"], "기록 없음")} for c in causes]}
 
     @app.get("/", include_in_schema=False)
     def demo_page():

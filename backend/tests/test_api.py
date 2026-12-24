@@ -82,9 +82,41 @@ def test_normal_event_needs_no_action(client, send):
 
 def test_dismiss(client, send):
     send()
-    res = client.post("/api/events/1/dismiss", json={**OPERATOR, "reason": "용접 불똥"})
-    assert res.status_code == 200 and res.json()["status"] == "DISMISSED"
+    res = client.post("/api/events/1/dismiss", json={**OPERATOR, "cause": "WELDING", "reason": "불똥"})
+    assert res.status_code == 200 and (res.json()["status"], res.json()["dismiss_cause"]) == ("DISMISSED", "WELDING")
     assert code(client.post("/api/events/1/confirm", json=OPERATOR)) == (409, "ALREADY_HANDLED")
+
+
+@pytest.mark.parametrize("cause", [None, "", "용접"])
+def test_dismiss_needs_a_known_cause(client, send, cause):
+    send()
+    assert code(client.post("/api/events/1/dismiss", json={**OPERATOR, "cause": cause})) == (400, "INVALID_INPUT")
+    assert client.get("/api/events/1").json()["status"] == "WAITING"
+
+
+def test_causes_match_everywhere():
+    """서버 이름표, API, DB가 같은 원인을 쓰는지 본다."""
+    from typing import get_args
+    from app import config, db, main
+    assert get_args(main.DismissCause) == tuple(config.DISMISS_CAUSES)
+    assert "('" + "', '".join(config.DISMISS_CAUSES) + "')" in db.SCHEMA
+
+
+def test_stats(client, send):
+    assert client.get("/api/stats").json() == {"zones": [], "causes": []}
+    for cause in ("WELDING", "WELDING", "LIGHT"):
+        event = send(zone_id="용접장").json()
+        client.post(f"/api/events/{event['id']}/dismiss", json={**OPERATOR, "cause": cause})
+    first = send(zone_id="창고").json()
+    send(zone_id="창고")  # 묶이므로 알림은 1건, 감지는 2번
+    client.post(f"/api/events/{first['id']}/confirm", json=OPERATOR)
+    send(zone_id="창고")
+    send(zone_id="사무실", value=0, filename="normal.jpg")  # 정상은 세지 않는다
+    stats = client.get("/api/stats").json()
+    assert stats["zones"] == [
+        {"zone_id": "용접장", "alerts": 3, "detections": 3, "confirmed": 0, "dismissed": 3, "waiting": 0},
+        {"zone_id": "창고", "alerts": 2, "detections": 3, "confirmed": 1, "dismissed": 0, "waiting": 1}]
+    assert stats["causes"] == [{"cause": "WELDING", "count": 2, "label": "용접"}, {"cause": "LIGHT", "count": 1, "label": "조명·노을"}]
 
 
 def test_history_is_per_detector_and_only_past(send):
@@ -238,6 +270,16 @@ def test_old_database_is_migrated(tmp_path):
         new = c.post("/api/events", files={"image": ("fire.jpg", photo())}, data={
             "detector_id": "a", "sensor_type": "smoke", "value": "", "zone_id": "z", "measured_at": "2026-12-24T14:00:00"})
         assert new.status_code == 201 and new.json()["id"] == 8
+
+
+def test_version_1_database_gets_cause_column(tmp_path, client):
+    with client.app.state.db.connect() as conn:
+        conn.executescript("ALTER TABLE events DROP COLUMN dismiss_cause; PRAGMA user_version = 1;"
+                           "INSERT INTO sensor_readings VALUES (1, 'a', 'smoke', 900, 't');"
+                           "INSERT INTO events (id, reading_id, zone_id, image_file, received_at, last_received_at, status)"
+                           " VALUES (1, 1, 'z', 'x.jpg', 't', 't', 'DISMISSED');")
+    with TestClient(create_app(tmp_path / "data", tmp_path / "models")) as c:
+        assert c.get("/api/stats").json()["causes"] == [{"cause": None, "count": 1, "label": "기록 없음"}]
 
 
 def test_demo_page(client):

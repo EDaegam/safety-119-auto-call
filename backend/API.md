@@ -134,6 +134,7 @@
 | `POST` | `/api/events/{id}/confirm` | 관리자 화면 | 확인 후 모의 접수 |
 | `POST` | `/api/events/{id}/dismiss` | 관리자 화면 | 오탐 처리 |
 | `GET` | `/api/reports/{receipt_no}` | 관리자 화면 | 접수번호로 상태와 이력 조회 |
+| `GET` | `/api/stats` | 관리자 화면 | 구역별 알림 수와 오탐 원인 |
 | `GET` | `/api/health` | 공통 | 서버와 모델 상태 |
 
 ---
@@ -204,6 +205,7 @@
   "last_received_at": "2026-12-24T14:03:22+09:00",
   "detected_count": 1,
   "merged_into": null,
+  "dismiss_cause": null,
   "sensor": {
     "detector_id": "SD-0301",
     "sensor_type": "smoke",
@@ -287,8 +289,18 @@
 요청:
 
 ```json
-{ "operator": "관리자1", "reason": "용접 불똥" }
+{ "operator": "관리자1", "cause": "WELDING", "reason": "2번 작업대 용접 불똥" }
 ```
+
+`cause`는 필수이고 아래 다섯 개 중 하나입니다. 글로 쓰면 같은 원인이 따로 세어져서 정해진 값만 받습니다. `reason`은 선택입니다.
+
+| `cause` | 뜻 |
+| :--- | :--- |
+| `WELDING` | 용접 |
+| `LIGHT` | 조명·노을 |
+| `STEAM_DUST` | 수증기·먼지 |
+| `SENSOR_FAULT` | 센서 고장 |
+| `OTHER` | 기타 |
 
 응답: `200 OK`. 본문은 갱신된 이벤트 객체입니다 (`status: "DISMISSED"`).
 
@@ -321,6 +333,27 @@
 
 ---
 
+### `GET /api/stats`
+
+어느 구역에서 자주 감지되고, 어디서 왜 오탐이 나는지 봅니다. 정상 판정은 세지 않습니다.
+
+```json
+{
+  "zones": [
+    { "zone_id": "A동-3층", "alerts": 5, "detections": 12, "confirmed": 2, "dismissed": 2, "waiting": 1 }
+  ],
+  "causes": [
+    { "cause": "WELDING", "count": 2, "label": "용접" }
+  ]
+}
+```
+
+- `alerts`: 알림 수. 묶인 감지는 알림 하나로 셉니다. `detections`는 묶인 것까지 센 감지 횟수입니다.
+- `confirmed`는 접수, `dismissed`는 오탐, `waiting`은 확인 대기 수입니다.
+- `cause`가 생기기 전에 오탐 처리한 기록은 `cause`가 `null`이고 `label`이 "기록 없음"입니다.
+
+---
+
 ### `GET /api/health`
 
 ```json
@@ -340,3 +373,4 @@
 | 12/21 | 센서 모델 연동 정보 반영: SHAP 제공(`judge()` 결과를 목록으로 변환), 첫 기록은 `prev`·`diff`·`gap_min`을 NaN(`null`)으로, 센서 종류 코드(`smoke` → 3, `heat` → 1), 화재 예시 값을 `900`(연기 90%)으로 변경, 전송 간격 주의 추가, 가짜 모델 대신 실제 모델 파일 기준으로 `health` 변경 |
 | 12/23 | 서버 뼈대 구현에 맞춤: 목록에 `received_at` 추가, `since`는 같은 시각 포함, 모델 파일이 없으면 `health`에 `"stub"` 표시 |
 | 12/24 | 센서 고장이면 거절하지 않고 사진만으로 판정(`fault`, `sensor_fault` 추가), 같은 구역의 알림을 하나로 묶기(`detected_count`, `last_received_at`, `merged_into`, `detection` 추가, `since`와 정렬은 `last_received_at` 기준) |
+| 12/24 | 오탐 처리에 원인(`cause`) 필수로 추가, 이벤트에 `dismiss_cause` 추가, 구역별 통계 `GET /api/stats` 추가 |

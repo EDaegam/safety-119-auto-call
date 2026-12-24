@@ -9,7 +9,7 @@
   :root {
     --page: #000; --surface: #0d0d0d; --raise: #141414; --line: #333; --ink: #f4f4f4; --ink-2: #b4b4b4;
     --accent: #fff; --critical: #ff6b54; --warning: #ffbc46; --good: #b4b4b4;
-    --fire: #ff6b54; --calm: #86daed;
+    --fire: #ff6b54; --calm: #86daed; --wait: #8a8a8a;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 "Pretendard Variable", Pretendard, "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; letter-spacing: -.024em; word-break: keep-all; font-variant-numeric: tabular-nums; }
@@ -22,9 +22,11 @@
   header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; min-height: 68px; padding: 12px clamp(20px, 2vw, 38px); background: radial-gradient(60% 260% at 0% 0%, #4a1712 0%, #1d0b09 30%, #000 62%); border-bottom: 1px solid var(--line); }
   h1 { font-size: 21px; font-weight: 750; }
   header .note { font-size: 14px; color: var(--ink-2); }
-  #lookup { margin-left: auto; display: flex; }
+  #statsBtn { margin-left: auto; }
+  #lookup { display: flex; }
   input { height: 40px; min-width: 0; padding: 0 12px; border: 1px solid #777; border-radius: 2px; background: #000; color: var(--ink); }
   input::placeholder { color: #999; }
+  select { font: inherit; letter-spacing: inherit; height: 40px; padding: 0 10px; border: 1px solid #777; border-radius: 2px; background: #000; color: var(--ink); }
   #lookup input { width: 210px; border-right: 0; border-radius: 2px 0 0 2px; }
   button { height: 40px; padding: 0 16px; border: 1px solid #777; border-radius: 2px; background: transparent; color: var(--ink); font-weight: 600; white-space: nowrap; cursor: pointer; }
   button:hover { background: #262626; }
@@ -94,6 +96,17 @@
   .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 14px; font-size: 14px; color: var(--ink-2); }
   .legend i { display: inline-block; width: 11px; height: 11px; margin-right: 6px; vertical-align: -1px; }
 
+  .stats { display: grid; gap: 34px; max-width: 900px; margin-top: 22px; }
+  .stats table { width: 100%; border-collapse: collapse; }
+  .stats th { font-size: 14px; font-weight: 450; color: var(--ink-2); text-align: right; white-space: nowrap; }
+  .stats td { text-align: right; white-space: nowrap; }
+  .stats th, .stats td { padding: 10px 0 10px 18px; border-bottom: 1px solid var(--line); }
+  .stats th:first-child, .stats td:first-child { text-align: left; padding-left: 0; width: 86px; font-weight: 600; }
+  .stats .wide { width: 45%; }
+  .stack { display: flex; gap: 2px; height: 14px; }
+  .stack i { min-width: 3px; }
+  .stack i:last-child { border-radius: 0 4px 4px 0; }
+
   .action { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
   .form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
   .form label { font-size: 14px; color: var(--ink-2); display: grid; gap: 5px; }
@@ -122,7 +135,12 @@
     .shap { gap: 6px 14px; }
     .legend { margin-bottom: 8px; }
   }
-  @media (max-width: 1000px) { main, .cols { grid-template-columns: minmax(0, 1fr); } main { align-items: start; align-content: start; } main > .panel:first-child { border-right: 0; } #events { max-height: 260px; } #lookup { margin-left: 0; } }
+  @media (max-width: 1000px) { main, .cols { grid-template-columns: minmax(0, 1fr); } main { align-items: start; align-content: start; } main > .panel:first-child { border-right: 0; } #events { max-height: 260px; } #statsBtn { margin-left: 0; } }
+  @media (max-width: 480px) {
+    .stats .wide, .stats .legend, .stats th:nth-child(2) { display: none; }
+    .stats th, .stats td { padding-left: 8px; }
+    .stats th { white-space: normal; }
+  }
   @media (max-width: 480px) { #lookup { width: 100%; } #lookup input { flex: 1; width: auto; } }
 </style>
 </head>
@@ -130,6 +148,7 @@
 <header>
   <h1>안전 감지 자동화</h1>
   <span class="note">시연 화면 · 119 접수는 모의이며 실제로 신고하지 않습니다</span>
+  <button type="button" id="statsBtn">구역별 통계</button>
   <form id="lookup">
     <input id="receipt" aria-label="접수번호" placeholder="119-20261224-0001" autocomplete="off" required>
     <button>접수 조회</button>
@@ -166,6 +185,7 @@ const DECISION = { REPORT: ["즉시 신고", "!"], REVIEW: ["사람 확인", "?"
 const STATUS = { WAITING: "확인 대기", CONFIRMED: "접수 완료", DISMISSED: "오탐 처리", NORMAL: "처리 불필요", MERGED: "다른 알림에 묶임" };
 const ACTION = { DETECTED: "감지", CONFIRMED: "관리자 확인", DISMISSED: "오탐 처리", RECEIVED: "모의 접수",
   ESCALATED: "즉시 신고로 올림", UPDATED: "근거 바뀜" };
+const CAUSE = { WELDING: "용접", LIGHT: "조명·노을", STEAM_DUST: "수증기·먼지", SENSOR_FAULT: "센서 고장", OTHER: "기타" };
 const LABEL = { smoke: "연기", fire: "불꽃", fire_large: "큰 불꽃", fire_xlarge: "더 큰 불꽃" };
 const SENSOR = { smoke: ["연기 감지기", "%"], heat: ["온도 감지기", "°C"] };
 const $ = id => document.getElementById(id);
@@ -189,7 +209,7 @@ async function api(path, body) {
   return data;
 }
 
-let events = [], shown = null, listKey = "", request = 0;
+let events = [], shown = null, statsShown = false, listKey = "", request = 0;
 
 function renderList() {
   const rows = events.filter(e => $("all").checked || e.decision !== "NORMAL");
@@ -251,6 +271,8 @@ function actions(e) {
     const memo = h("input", { id: "memo", maxLength: 500, placeholder: "예: CCTV로 불꽃 확인" });
     const error = h("p", { className: "error", role: "alert" });
     const confirm = h("button", { className: "primary" }, "확인 · 119 모의 접수");
+    const cause = h("select", { id: "cause", ariaLabel: "오탐 원인" }, h("option", { value: "" }, "오탐 원인 고르기"),
+      ...Object.entries(CAUSE).map(([value, name]) => h("option", { value }, name)));
     const dismiss = h("button", { type: "button" }, "오탐 처리");
     const submit = async (path, body) => {
       if (!form.reportValidity()) return;
@@ -265,8 +287,12 @@ function actions(e) {
       }
     };
     const form = h("form", { className: "form", onsubmit: ev => { ev.preventDefault(); submit("confirm", { memo: memo.value || null }); } },
-      h("label", {}, "담당자", operator), h("label", { className: "grow" }, "메모", memo), confirm, dismiss);
-    dismiss.onclick = () => submit("dismiss", { reason: memo.value || "오탐" });
+      h("label", {}, "담당자", operator), h("label", { className: "grow" }, "메모", memo), confirm, cause, dismiss);
+    dismiss.onclick = () => {
+      if (cause.value) return submit("dismiss", { cause: cause.value, reason: memo.value || null });
+      error.textContent = "오탐 원인을 먼저 골라 주세요.";
+      cause.focus();
+    };
     area.append(h("h3", {}, "관리자 확인"), form, error);
   } else if (e.report) {
     area.append(h("h3", {}, "모의 접수번호"), h("p", { className: "receipt" }, e.receipt_no),
@@ -274,13 +300,54 @@ function actions(e) {
         h("span", { className: "num sub" }, time(x.at)), h("b", {}, ACTION[x.action] ?? x.action),
         h("span", {}, [x.actor === "system" ? "" : x.actor, x.detail].filter(Boolean).join(" · "))))));
   } else {
-    area.append(h("p", {}, e.status === "DISMISSED" ? "오탐으로 처리했습니다." : "정상 판정이라 처리할 것이 없습니다."));
+    area.append(h("p", {}, e.status === "DISMISSED" ? `오탐으로 처리했습니다. 원인: ${CAUSE[e.dismiss_cause] ?? "기록 없음"}` : "정상 판정이라 처리할 것이 없습니다."));
   }
   return area;
 }
 
+async function showStats() {
+  const mine = ++request;
+  try {
+    const { zones, causes } = await api("/api/stats");
+    if (mine !== request) return;
+    shown = null;
+    statsShown = true;
+    history.replaceState(null, "", "#");
+    const PART = [["confirmed", "접수", "fire"], ["dismissed", "오탐", "calm"], ["waiting", "확인 대기", "wait"]];
+    const max = Math.max(1, ...zones.map(z => z.alerts)), most = Math.max(1, ...causes.map(c => c.count));
+    const cell = (tag, text) => h(tag, {}, String(text));
+    const bar = (total, parts) => {
+      const el = h("div", { className: "stack" }, ...parts.filter(p => p[1]).map(([name, n, color]) => {
+        const i = h("i", { title: `${name} ${n}건` });
+        Object.assign(i.style, { flex: n, background: `var(--${color})` });
+        return i;
+      }));
+      el.style.width = `${total * 100}%`;
+      return h("td", { className: "wide" }, el);
+    };
+    const table = (heads, rows) => h("table", {}, h("thead", {}, h("tr", {}, ...heads.map(t => cell("th", t)))), h("tbody", {}, ...rows));
+    const rate = z => { const done = z.confirmed + z.dismissed; return done ? `${Math.round(z.dismissed / done * 100)}% (${z.dismissed}/${done})` : "–"; };
+    const key = ([, name, color]) => { const i = h("i"); i.style.background = `var(--${color})`; return h("span", {}, i, name); };
+    $("detail").replaceChildren(h("h2", {}, "구역별 통계"),
+      h("p", { className: "sub" }, "지금은 시뮬레이터로 보낸 기록입니다. 실제 현장의 통계가 아닙니다."),
+      h("div", { className: "stats" },
+        h("div", {}, h("h3", {}, "어디서 자주 감지되나"), zones.length ? h("div", { className: "legend" }, ...PART.map(key)) : null,
+          zones.length ? table(["구역", "", "알림", "접수", "오탐", "확인 대기", "처리한 것 중 오탐"], zones.map(z => h("tr", {}, cell("td", z.zone_id),
+            bar(z.alerts / max, PART.map(([k, name, color]) => [name, z[k], color])),
+            cell("td", z.alerts), cell("td", z.confirmed), cell("td", z.dismissed), cell("td", z.waiting), cell("td", rate(z)))))
+            : h("p", { className: "sub" }, "아직 알림이 없습니다.")),
+        h("div", {}, h("h3", {}, "왜 오탐이 났나"),
+          causes.length ? table(["원인", "", "오탐"], causes.map(c => h("tr", {}, cell("td", c.label), bar(c.count / most, [[c.label, c.count, "calm"]]), cell("td", c.count))))
+            : h("p", { className: "sub" }, "아직 오탐으로 처리한 알림이 없습니다."))));
+    renderList();
+  } catch (err) {
+    if (mine === request) $("detail").replaceChildren(h("p", { className: "error" }, err.message));
+  }
+}
+
 function render(e) {
   shown = e;
+  statsShown = false;
   const [kind, unit] = SENSOR[e.sensor.sensor_type], j = e.judgment, f = e.sensor.features;
   const fact = (k, v) => [h("dt", {}, k), h("dd", {}, v)];
   $("detail").replaceChildren(
@@ -300,11 +367,12 @@ function render(e) {
 async function reopen(id) {
   const e = await api(`/api/events/${id}`);
   if (shown?.id !== id || shown.status !== "WAITING" || e.status !== "WAITING") return;
-  const active = document.activeElement?.id, kept = ["operator", "memo"].map(k => [k, $(k).value]);
+  const active = document.activeElement?.id, kept = ["operator", "memo", "cause"].map(k => [k, $(k).value]);
   const range = $(active)?.selectionStart != null ? [$(active).selectionStart, $(active).selectionEnd] : null;
   render(e);
   kept.forEach(([k, v]) => $(k).value = v);
-  if (active === "operator" || active === "memo") { $(active).focus(); $(active).setSelectionRange(...range); }
+  if (["operator", "memo", "cause"].includes(active)) $(active).focus();
+  if (active === "operator" || active === "memo") $(active).setSelectionRange(...range);
 }
 
 async function open(id) {
@@ -329,6 +397,7 @@ async function lookup(no) {
   } catch (err) {
     if (mine !== request) return;
     shown = null;
+    statsShown = false;
     renderList();
     $("detail").replaceChildren(h("p", { className: "error", role: "alert" }, err.message));
   }
@@ -348,6 +417,7 @@ async function refresh() {
     if (incoming && shown?.status !== "WAITING" && (before.size || !location.hash.startsWith("#119-"))) await open(incoming.id);
     const now = shown?.status === "WAITING" && events.find(e => e.id === shown.id);
     if (now && now.status === "WAITING" && now.detected_count !== shown.detected_count) await reopen(now.id);
+    if (statsShown && JSON.stringify([...before.values()]) !== JSON.stringify(next)) await showStats();
   } catch (err) {
     $("banner").hidden = false;
     $("banner").textContent = "서버와 연결이 끊겼습니다. 다시 연결하는 중입니다.";
@@ -421,6 +491,7 @@ $("file").onchange = () => {
 $("smoke").oninput = () => $("smokeOut").textContent = `${$("smoke").value}%`;
 $("own").onsubmit = e => { e.preventDefault(); simulate(["A동-1층", "SD-0101", "smoke", 0, $("smoke").value * 10], $("file").files[0]); };
 
+$("statsBtn").onclick = showStats;
 $("all").onchange = renderList;
 $("lookup").onsubmit = e => { e.preventDefault(); lookup($("receipt").value.trim()); };
 $("detail").replaceChildren(h("p", { className: "empty" }, "왼쪽에서 이벤트를 고르면 판정 근거가 여기에 나옵니다."));

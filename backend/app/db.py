@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS events (
     merged_into INTEGER REFERENCES events (id),  -- 같은 구역의 알림에 묶였으면 그 알림의 id
     shown_id    INTEGER REFERENCES events (id),  -- 묶인 감지가 더 위험하면 화면에 대신 보여줄 감지의 id
     last_received_at TEXT NOT NULL,
-    detected_count   INTEGER NOT NULL DEFAULT 1
+    detected_count   INTEGER NOT NULL DEFAULT 1,
+    dismiss_cause    TEXT CHECK (dismiss_cause IN ('WELDING', 'LIGHT', 'STEAM_DUST', 'SENSOR_FAULT', 'OTHER'))
 );
 CREATE INDEX IF NOT EXISTS ix_events_last ON events (last_received_at);
 CREATE INDEX IF NOT EXISTS ix_events_waiting ON events (zone_id) WHERE status = 'WAITING';
@@ -58,7 +59,7 @@ CREATE TABLE IF NOT EXISTS event_history (
 );
 """
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # 센서 고장과 알림 묶기가 생기기 전의 DB를 새 구조로 옮긴다. 도중에 실패하면 원래대로 남는다.
 MIGRATE = f"""
@@ -90,8 +91,15 @@ class Database:
         with self.connect() as conn:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
             has_data = conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'events'").fetchone()
-            if has_data and version < SCHEMA_VERSION:
+            if has_data and version == 0:
                 conn.executescript(MIGRATE)
+            elif version == 1:  # 오탐 원인이 생기기 전
+                conn.executescript(f"""
+                    BEGIN IMMEDIATE;
+                    ALTER TABLE events ADD COLUMN dismiss_cause TEXT
+                        CHECK (dismiss_cause IN ('WELDING', 'LIGHT', 'STEAM_DUST', 'SENSOR_FAULT', 'OTHER'));
+                    PRAGMA user_version = {SCHEMA_VERSION};
+                    COMMIT;""")
             else:
                 conn.executescript(SCHEMA + f"PRAGMA user_version = {SCHEMA_VERSION};")
 
