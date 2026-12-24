@@ -52,6 +52,7 @@
   #sim { padding: 16px 20px; border-bottom: 1px solid var(--line); }
   #sim .sub { margin: 2px 0 12px; }
   #sim .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #sim .wide { grid-column: 1 / -1; }
   #sim .fire { border-color: var(--fire); color: #ff927e; }
   #own { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 8px; }
   #own .pick { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -99,7 +100,7 @@
   .form label.grow { flex: 1 1 220px; }
   .receipt { font-size: 28px; font-weight: 700; letter-spacing: 0; }
   .history { list-style: none; margin-top: 14px; }
-  .history li { display: grid; grid-template-columns: auto 96px 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .history li { display: grid; grid-template-columns: auto 116px 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
   .error { color: #ff927e; margin-top: 10px; }
   @media (min-width: 1001px) {
     body { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
@@ -145,6 +146,7 @@
         <button type="button" data-scenario="camera">사진만 이상</button>
         <button type="button" data-scenario="sensor">센서만 이상</button>
         <button type="button" data-scenario="normal">정상</button>
+        <button type="button" class="wide" data-scenario="fault">센서 고장</button>
       </div>
       <form id="own">
         <input id="file" type="file" accept="image/*" aria-label="보낼 사진" hidden>
@@ -161,8 +163,9 @@
 </main>
 <script>
 const DECISION = { REPORT: ["즉시 신고", "!"], REVIEW: ["사람 확인", "?"], NORMAL: ["정상", "✓"] };
-const STATUS = { WAITING: "확인 대기", CONFIRMED: "접수 완료", DISMISSED: "오탐 처리", NORMAL: "처리 불필요" };
-const ACTION = { DETECTED: "감지", CONFIRMED: "관리자 확인", DISMISSED: "오탐 처리", RECEIVED: "모의 접수" };
+const STATUS = { WAITING: "확인 대기", CONFIRMED: "접수 완료", DISMISSED: "오탐 처리", NORMAL: "처리 불필요", MERGED: "다른 알림에 묶임" };
+const ACTION = { DETECTED: "감지", CONFIRMED: "관리자 확인", DISMISSED: "오탐 처리", RECEIVED: "모의 접수",
+  ESCALATED: "즉시 신고로 올림", UPDATED: "근거 바뀜" };
 const LABEL = { smoke: "연기", fire: "불꽃", fire_large: "큰 불꽃", fire_xlarge: "더 큰 불꽃" };
 const SENSOR = { smoke: ["연기 감지기", "%"], heat: ["온도 감지기", "°C"] };
 const $ = id => document.getElementById(id);
@@ -176,6 +179,7 @@ function h(tag, props = {}, ...children) {
   el.append(...children.filter(c => c != null));
   return el;
 }
+const repeats = e => e.detected_count > 1 ? ` · ${e.detected_count}번 감지` : "";
 const badge = d => h("span", { className: `badge ${d}` }, h("i", { ariaHidden: "true" }, DECISION[d][1]), DECISION[d][0]);
 
 async function api(path, body) {
@@ -194,8 +198,9 @@ function renderList() {
   listKey = key;
   $("events").replaceChildren(...(rows.length ? rows.map(e => {
     const button = h("button", { type: "button", onclick: () => open(e.id) },
-      h("div", { className: "row" }, badge(e.decision), h("span", { className: "sub" }, time(e.received_at))),
-      h("div", { className: "row" }, e.zone_id, h("span", { className: "sub" }, STATUS[e.status])));
+      h("div", { className: "row" }, badge(e.decision), h("span", { className: "sub" }, time(e.last_received_at))),
+      h("div", { className: "row" }, e.zone_id, h("span", { className: "sub" },
+        (e.sensor_fault ? "센서 고장 · " : "") + STATUS[e.status] + repeats(e))));
     button.setAttribute("aria-current", e.id === shown?.id);
     return h("li", {}, button);
   }) : [h("li", { className: "empty" }, "아직 감지된 이상이 없습니다. 시뮬레이터 버튼을 누르면 여기에 나타납니다.")]));
@@ -219,6 +224,7 @@ function photo(e) {
 
 function shap(e) {
   const list = e.judgment.shap, title = h("h3", {}, "센서 판정 근거 (SHAP)");
+  if (e.sensor.fault) return h("div", {}, title, h("p", { className: "sub" }, "센서 값이 없어 사진만으로 판정했습니다. 감지기를 점검해 주세요."));
   if (!list) return h("div", {}, title, h("p", { className: "sub" }, "센서 모델이 임시 판정이라 근거 값이 없습니다."));
   const unit = SENSOR[e.sensor.sensor_type][1];
   const names = { val: ["현재 값", unit], diff: ["직전보다 오른 정도", unit], prev: ["직전 값", unit],
@@ -241,8 +247,8 @@ function shap(e) {
 function actions(e) {
   const area = h("div", { className: "action" });
   if (e.status === "WAITING") {
-    const operator = h("input", { value: "관리자1", maxLength: 100, required: true });
-    const memo = h("input", { maxLength: 500, placeholder: "예: CCTV로 불꽃 확인" });
+    const operator = h("input", { id: "operator", value: "관리자1", maxLength: 100, required: true });
+    const memo = h("input", { id: "memo", maxLength: 500, placeholder: "예: CCTV로 불꽃 확인" });
     const error = h("p", { className: "error", role: "alert" });
     const confirm = h("button", { className: "primary" }, "확인 · 119 모의 접수");
     const dismiss = h("button", { type: "button" }, "오탐 처리");
@@ -278,15 +284,27 @@ function render(e) {
   const [kind, unit] = SENSOR[e.sensor.sensor_type], j = e.judgment, f = e.sensor.features;
   const fact = (k, v) => [h("dt", {}, k), h("dd", {}, v)];
   $("detail").replaceChildren(
-    h("div", { className: "top" }, badge(j.decision), h("span", { className: "sub" }, `${e.zone_id} · 이벤트 ${e.id} · ${STATUS[e.status]}`)),
+    h("div", { className: "top" }, badge(j.decision), h("span", { className: "sub" }, `${e.zone_id} · 이벤트 ${e.id} · ${STATUS[e.status]}${repeats(e)}`)),
     h("p", { className: "reason" }, j.reason),
     h("div", { className: "cols" }, h("div", {}, photo(e), actions(e)), h("div", {},
       h("h3", {}, "센서 기록"),
       h("dl", { className: "facts" }, ...fact(kind, e.sensor.detector_id), ...fact("측정 시각", time(e.measured_at)),
-        ...fact("측정값", f.prev == null ? `${f.val}${unit}` : `${f.prev}${unit} → ${f.val}${unit}`),
-        ...fact("화재 확률", cut(j.sensor_score))),
+        ...(e.sensor.fault ? fact("상태", h("span", { className: "REVIEW" }, "센서 고장 (측정값 없음)")) : [
+          ...fact("측정값", f.prev == null ? `${f.val}${unit}` : `${f.prev}${unit} → ${f.val}${unit}`),
+          ...fact("화재 확률", cut(j.sensor_score))])),
       shap(e))));
   renderList();
+}
+
+// 보고 있던 알림에 새 감지가 묶이면 다시 그리되, 적고 있던 담당자와 메모는 그대로 둔다
+async function reopen(id) {
+  const e = await api(`/api/events/${id}`);
+  if (shown?.id !== id || shown.status !== "WAITING" || e.status !== "WAITING") return;
+  const active = document.activeElement?.id, kept = ["operator", "memo"].map(k => [k, $(k).value]);
+  const range = $(active)?.selectionStart != null ? [$(active).selectionStart, $(active).selectionEnd] : null;
+  render(e);
+  kept.forEach(([k, v]) => $(k).value = v);
+  if (active === "operator" || active === "memo") { $(active).focus(); $(active).setSelectionRange(...range); }
 }
 
 async function open(id) {
@@ -319,15 +337,17 @@ async function lookup(no) {
 async function refresh() {
   try {
     const [next, health] = await Promise.all([api("/api/events?limit=100"), api("/api/health")]);
-    const newest = events[0]?.id ?? 0;
+    const before = new Map(events.map(e => [e.id, e]));
     events = next;
     const stubs = [["image", "이미지"], ["sensor", "센서"]].filter(([k]) => health.models[k] === "stub").map(([, v]) => v);
     $("banner").hidden = !stubs.length;
     $("banner").textContent = `${stubs.join(", ")} 모델 파일이 없어 임시 판정을 쓰고 있습니다. 실제 모델의 결과가 아닙니다.`;
     renderList();
     // 처리 중인 이벤트가 없을 때만 새 이상을 자동으로 연다. 접수번호로 새로 들어온 첫 화면은 그대로 둔다
-    const incoming = events.find(e => e.id > newest && e.status === "WAITING");
-    if (incoming && shown?.status !== "WAITING" && (newest || !location.hash.startsWith("#119-"))) await open(incoming.id);
+    const incoming = events.find(e => e.status === "WAITING" && before.get(e.id)?.decision !== e.decision);
+    if (incoming && shown?.status !== "WAITING" && (before.size || !location.hash.startsWith("#119-"))) await open(incoming.id);
+    const now = shown?.status === "WAITING" && events.find(e => e.id === shown.id);
+    if (now && now.status === "WAITING" && now.detected_count !== shown.detected_count) await reopen(now.id);
   } catch (err) {
     $("banner").hidden = false;
     $("banner").textContent = "서버와 연결이 끊겼습니다. 다시 연결하는 중입니다.";
@@ -340,6 +360,7 @@ const SCENARIO = {   // [구역, 감지기, 종류, 직전 값, 현재 값, 사�
   camera: ["A동-2층", "SD-0201", "smoke", 0, 0, "fire.jpg"],
   sensor: ["B동-1층", "HD-0101", "heat", 240, 900, "normal.jpg"],
   normal: ["B동-1층", "SD-0102", "smoke", 0, 0, "normal.jpg"],
+  fault: ["B동-2층", "SD-0202", "smoke", 0, "", "fire.jpg"],   // 값이 비어 있음 = 센서 고장
 };
 const kst = ms => new Date(ms + 9 * 3600e3).toISOString().slice(0, 19) + "+09:00";
 
@@ -380,7 +401,8 @@ async function simulate([zone, detector, type, before, value, name], file) {
     const event = await post(value, 0, image, file ? file.name : name);
     await refresh();
     await open(event.id);
-    say.textContent = `판정 결과: ${DECISION[event.judgment.decision][0]}`;
+    say.textContent = `판정 결과: ${DECISION[event.detection.decision][0]}`
+      + (event.detection.merged ? ` · 같은 구역의 기존 알림에 묶었습니다 (${event.detected_count}번째 감지)` : "");
   } catch (err) {
     say.className = "error";
     say.textContent = err instanceof TypeError ? "서버에 연결할 수 없습니다" : err.message;

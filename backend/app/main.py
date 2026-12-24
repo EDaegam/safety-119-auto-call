@@ -18,18 +18,20 @@ from starlette.exceptions import HTTPException
 from . import config
 from .db import Database
 from .features import make_features
-from .judge import decide, truncate
+from .judge import decide, severity, truncate
 from .predictors import load_models
 
 IMAGE_TYPES = {"JPEG": (".jpg", "image/jpeg"), "PNG": (".png", "image/png")}
 
 EVENT_SQL = """
-SELECT e.*, s.detector_id, s.sensor_type, s.value, s.measured_at,
+SELECT e.id, e.zone_id, e.status, e.received_at, e.last_received_at, e.detected_count, e.merged_into,
+       d.image_file, s.detector_id, s.sensor_type, s.value, s.measured_at,
        j.decision, j.reason, j.image_score, j.sensor_score, j.sensor_abnormal,
        j.features, j.boxes, j.shap, j.model_version, r.receipt_no
 FROM events e
-JOIN sensor_readings s ON s.id = e.reading_id
-JOIN judgments j ON j.event_id = e.id
+JOIN events d ON d.id = COALESCE(e.shown_id, e.id)
+JOIN sensor_readings s ON s.id = d.reading_id
+JOIN judgments j ON j.event_id = d.id
 LEFT JOIN reports r ON r.event_id = e.id
 """
 
@@ -55,6 +57,15 @@ def parse_time(text: str, field: str) -> datetime:
         return to_kst(datetime.fromisoformat(text.strip().replace(" 09:00", "+09:00")))
     except (ValueError, OverflowError):
         raise ApiError(400, "INVALID_INPUT", f"{field}: 시간 형식이 아닙니다 (예: 2026-12-24T14:03:21+09:00)")
+
+
+def parse_value(text: str | None) -> float | None:
+    """숫자가 아니거나 비어 있으면 센서 고장으로 보고 None을 준다. 같이 온 사진은 판정해야 하므로 거절하지 않는다."""
+    try:
+        value = float(text)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
 
 
 def now() -> datetime:
@@ -93,9 +104,12 @@ def event_summary(row) -> dict:
         "detector_id": row["detector_id"],
         "measured_at": row["measured_at"],
         "received_at": row["received_at"],
+        "last_received_at": row["last_received_at"],
+        "detected_count": row["detected_count"],
         "decision": row["decision"],
         "image_score": row["image_score"],
         "sensor_abnormal": bool(row["sensor_abnormal"]),
+        "sensor_fault": row["value"] is None,
         "status": row["status"],
         "receipt_no": row["receipt_no"],
     }
@@ -107,10 +121,14 @@ def event_detail(row) -> dict:
         "zone_id": row["zone_id"],
         "measured_at": row["measured_at"],
         "received_at": row["received_at"],
+        "last_received_at": row["last_received_at"],
+        "detected_count": row["detected_count"],
+        "merged_into": row["merged_into"],
         "sensor": {
             "detector_id": row["detector_id"],
             "sensor_type": row["sensor_type"],
             "value": row["value"],
+            "fault": row["value"] is None,
             "features": json.loads(row["features"]),
         },
         "image_url": f"/api/events/{row['id']}/image",
@@ -132,6 +150,25 @@ def event_detail(row) -> dict:
 def add_history(conn, event_id: int, at: str, action: str, actor: str, detail: str) -> None:
     conn.execute("INSERT INTO event_history (event_id, at, action, actor, detail) VALUES (?, ?, ?, ?, ?)",
                  (event_id, at, action, actor, detail))
+
+
+def merge_into_waiting(conn, event_id: int, zone_id: str, at: str) -> int:
+    """같은 구역에 확인 대기 중인 알림이 있으면 새 감지를 거기에 묶는다. 관리자가 볼 알림의 id를 준다."""
+    alert = conn.execute("SELECT id FROM events WHERE status = 'WAITING' AND zone_id = ? AND id != ? "
+                         "ORDER BY id DESC LIMIT 1", (zone_id, event_id)).fetchone()
+    if alert is None:
+        return event_id
+    alert_id = alert["id"]
+    shown, new = get_event(conn, alert_id), get_event(conn, event_id)
+    conn.execute("UPDATE events SET status = 'MERGED', merged_into = ? WHERE id = ?", (alert_id, event_id))
+    conn.execute("UPDATE events SET detected_count = detected_count + 1, last_received_at = ? WHERE id = ?",
+                 (at, alert_id))
+    if (severity(new["decision"], new["image_score"], new["sensor_abnormal"])
+            > severity(shown["decision"], shown["image_score"], shown["sensor_abnormal"])):
+        conn.execute("UPDATE events SET shown_id = ? WHERE id = ?", (event_id, alert_id))
+        action = "ESCALATED" if new["decision"] != shown["decision"] else "UPDATED"
+        add_history(conn, alert_id, at, action, "system", f"{new['decision']}: {new['reason']}")
+    return alert_id
 
 
 def close_waiting(conn, event_id: int, status: str) -> None:
@@ -181,11 +218,13 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
     def create_event(
         detector_id: Text,
         sensor_type: Annotated[Literal["smoke", "heat"], Form()],
-        value: Annotated[float, Form(allow_inf_nan=False, description="원래 측정값 (연기 90% → 900)")],
         measured_at: Text,
         zone_id: Text,
         image: Annotated[UploadFile, File(description="jpg 또는 png")],
+        value: Annotated[str | None, Form(
+            description="원래 측정값 (연기 90% → 900). 비어 있거나 숫자가 아니면 센서 고장으로 보고 사진만 판정")] = None,
     ):
+        reading = parse_value(value)
         measured = parse_time(measured_at, "measured_at")
         data, picture, ext = read_image(image)
         boxes = app.state.image_model.predict(picture, image.filename or "")
@@ -201,11 +240,14 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
             with app.state.db.connect(write=True) as conn:
                 rows = conn.execute(
                     "SELECT measured_at, value FROM sensor_readings WHERE detector_id = ? AND measured_at <= ? "
-                    "ORDER BY measured_at DESC, id DESC LIMIT 2", (detector_id, measured.isoformat())).fetchall()
+                    "AND value IS NOT NULL ORDER BY measured_at DESC, id DESC LIMIT 2", (detector_id, measured.isoformat())).fetchall()
                 history = [(datetime.fromisoformat(r["measured_at"]), r["value"]) for r in reversed(rows)]
-                features = make_features(value, sensor_type, measured, history)
-                sensor_score, contribs = app.state.sensor_model.predict(features)
-                sensor_score = truncate(sensor_score)
+                if reading is None:
+                    features = sensor_score = contribs = None
+                else:
+                    features = make_features(reading, sensor_type, measured, history)
+                    sensor_score, contribs = app.state.sensor_model.predict(features)
+                    sensor_score = truncate(sensor_score)
                 decision, abnormal, reason = decide(image_score, sensor_score)
                 shap = contribs and sorted(
                     ({"feature": f, "value": clean(features[f]), "contribution": round(c, 3)}
@@ -214,39 +256,44 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
                 received = now().isoformat()
                 reading_id = conn.execute(
                     "INSERT INTO sensor_readings (detector_id, sensor_type, value, measured_at) VALUES (?, ?, ?, ?)",
-                    (detector_id, sensor_type, value, measured.isoformat())).lastrowid
+                    (detector_id, sensor_type, reading, measured.isoformat())).lastrowid
                 event_id = conn.execute(
-                    "INSERT INTO events (reading_id, zone_id, image_file, received_at, status) VALUES (?, ?, ?, ?, ?)",
-                    (reading_id, zone_id, image_path.name, received,
+                    "INSERT INTO events (reading_id, zone_id, image_file, received_at, last_received_at, status) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (reading_id, zone_id, image_path.name, received, received,
                      "NORMAL" if decision == "NORMAL" else "WAITING")).lastrowid
                 conn.execute(
                     "INSERT INTO judgments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (event_id, decision, reason, image_score, sensor_score, abnormal,
-                     json.dumps({f: clean(v) for f, v in features.items()}),
+                     json.dumps(features and {f: clean(v) for f, v in features.items()}),
                      json.dumps([{**b, **{k: round(b[k]) for k in "xywh"}} for b in boxes]),
                      json.dumps(shap) if shap else None,
                      json.dumps({"image": app.state.image_model.version,
                                  "sensor": app.state.sensor_model.version})))
                 add_history(conn, event_id, received, "DETECTED", "system", f"{decision}: {reason}")
-                return event_detail(get_event(conn, event_id))
+                alert_id = event_id if decision == "NORMAL" else merge_into_waiting(conn, event_id, zone_id, received)
+                # 묶였으면 묶인 알림을 돌려주고, 방금 보낸 감지의 결과는 detection에 따로 담는다
+                return {**event_detail(get_event(conn, alert_id)),
+                        "detection": {"id": event_id, "decision": decision, "reason": reason,
+                                      "merged": alert_id != event_id}}
         except BaseException:
             image_path.unlink(missing_ok=True)
             raise
 
-    @app.get("/api/events", summary="이벤트 목록 (최신순)")
+    @app.get("/api/events", summary="이벤트 목록 (최근에 감지된 순)")
     def list_events(
         status: Literal["WAITING", "CONFIRMED", "DISMISSED", "NORMAL"] | None = None,
-        since: Annotated[str | None, Query(description="이 시각부터 받은 이벤트만")] = None,
+        since: Annotated[str | None, Query(description="이 시각부터 감지된 이벤트만")] = None,
         limit: Annotated[int, Query(ge=1, le=200)] = 50,
     ):
-        where, params = [], []
+        where, params = ["e.merged_into IS NULL"], []
         if status:
             where.append("e.status = ?")
             params.append(status)
         if since:
-            where.append("e.received_at >= ?")
+            where.append("e.last_received_at >= ?")
             params.append(parse_time(since, "since").isoformat())
-        sql = EVENT_SQL + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY e.id DESC LIMIT ?"
+        sql = EVENT_SQL + " WHERE " + " AND ".join(where) + " ORDER BY e.last_received_at DESC, e.id DESC LIMIT ?"
         with app.state.db.connect() as conn:
             return [event_summary(r) for r in conn.execute(sql, (*params, limit))]
 
