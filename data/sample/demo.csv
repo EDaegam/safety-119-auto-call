@@ -11,3 +11,6 @@ sensor,20,HD-0101,heat,900,B동-1층,normal.jpg,REVIEW
 normal,0,SD-0102,smoke,0,B동-1층,normal.jpg,NORMAL
 normal,10,SD-0102,smoke,0,B동-1층,normal.jpg,NORMAL
 normal,20,SD-0102,smoke,0,B동-1층,normal.jpg,NORMAL
+fault,0,SD-0202,smoke,0,B동-2층,normal.jpg,NORMAL
+fault,10,SD-0202,smoke,0,B동-2층,normal.jpg,NORMAL
+fault,20,SD-0202,smoke,,B동-2층,fire.jpg,REVIEW

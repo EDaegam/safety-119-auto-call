@@ -1,3 +1,4 @@
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -9,6 +10,29 @@ from app.features import FEATURES
 from app.main import create_app
 
 OPERATOR = {"operator": "관리자1"}
+
+# 12/23까지 쓰던 테이블 구조
+OLD_SCHEMA = """
+CREATE TABLE sensor_readings (id INTEGER PRIMARY KEY AUTOINCREMENT, detector_id TEXT NOT NULL,
+    sensor_type TEXT NOT NULL, value REAL NOT NULL, measured_at TEXT NOT NULL);
+CREATE INDEX ix_readings ON sensor_readings (detector_id, measured_at);
+CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, reading_id INTEGER NOT NULL REFERENCES sensor_readings (id),
+    zone_id TEXT NOT NULL, image_file TEXT NOT NULL, received_at TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('WAITING', 'CONFIRMED', 'DISMISSED', 'NORMAL')));
+CREATE INDEX ix_events_received ON events (received_at);
+CREATE TABLE judgments (event_id INTEGER PRIMARY KEY REFERENCES events (id), decision TEXT NOT NULL, reason TEXT NOT NULL,
+    image_score REAL NOT NULL, sensor_score REAL NOT NULL, sensor_abnormal INTEGER NOT NULL, features TEXT NOT NULL,
+    boxes TEXT NOT NULL, shap TEXT, model_version TEXT NOT NULL);
+CREATE TABLE reports (receipt_no TEXT PRIMARY KEY, event_id INTEGER NOT NULL UNIQUE REFERENCES events (id),
+    status TEXT NOT NULL, received_at TEXT NOT NULL);
+CREATE TABLE event_history (id INTEGER PRIMARY KEY AUTOINCREMENT, event_id INTEGER NOT NULL REFERENCES events (id),
+    at TEXT NOT NULL, action TEXT NOT NULL, actor TEXT NOT NULL, detail TEXT NOT NULL);
+INSERT INTO sensor_readings VALUES (3, 'SD-1', 'smoke', 900, '2026-12-23T14:00:00+09:00');
+INSERT INTO events VALUES (7, 3, 'A동-3층', 'x.jpg', '2026-12-23T14:00:01+09:00', 'CONFIRMED');
+INSERT INTO judgments VALUES (7, 'REPORT', '이유', 0.7, 0.9, 1, '{}', '[]', NULL, '{}');
+INSERT INTO reports VALUES ('119-20261223-0001', 7, 'RECEIVED', '2026-12-23T14:01:00+09:00');
+INSERT INTO event_history VALUES (1, 7, '2026-12-23T14:00:01+09:00', 'DETECTED', 'system', '이유');
+"""
 
 
 def code(res):
@@ -58,9 +82,41 @@ def test_normal_event_needs_no_action(client, send):
 
 def test_dismiss(client, send):
     send()
-    res = client.post("/api/events/1/dismiss", json={**OPERATOR, "reason": "용접 불똥"})
-    assert res.status_code == 200 and res.json()["status"] == "DISMISSED"
+    res = client.post("/api/events/1/dismiss", json={**OPERATOR, "cause": "WELDING", "reason": "불똥"})
+    assert res.status_code == 200 and (res.json()["status"], res.json()["dismiss_cause"]) == ("DISMISSED", "WELDING")
     assert code(client.post("/api/events/1/confirm", json=OPERATOR)) == (409, "ALREADY_HANDLED")
+
+
+@pytest.mark.parametrize("cause", [None, "", "용접"])
+def test_dismiss_needs_a_known_cause(client, send, cause):
+    send()
+    assert code(client.post("/api/events/1/dismiss", json={**OPERATOR, "cause": cause})) == (400, "INVALID_INPUT")
+    assert client.get("/api/events/1").json()["status"] == "WAITING"
+
+
+def test_causes_match_everywhere():
+    """서버 이름표, API, DB가 같은 원인을 쓰는지 본다."""
+    from typing import get_args
+    from app import config, db, main
+    assert get_args(main.DismissCause) == tuple(config.DISMISS_CAUSES)
+    assert "('" + "', '".join(config.DISMISS_CAUSES) + "')" in db.SCHEMA
+
+
+def test_stats(client, send):
+    assert client.get("/api/stats").json() == {"zones": [], "causes": []}
+    for cause in ("WELDING", "WELDING", "LIGHT"):
+        event = send(zone_id="용접장").json()
+        client.post(f"/api/events/{event['id']}/dismiss", json={**OPERATOR, "cause": cause})
+    first = send(zone_id="창고").json()
+    send(zone_id="창고")  # 묶이므로 알림은 1건, 감지는 2번
+    client.post(f"/api/events/{first['id']}/confirm", json=OPERATOR)
+    send(zone_id="창고")
+    send(zone_id="사무실", value=0, filename="normal.jpg")  # 정상은 세지 않는다
+    stats = client.get("/api/stats").json()
+    assert stats["zones"] == [
+        {"zone_id": "용접장", "alerts": 3, "detections": 3, "confirmed": 0, "dismissed": 3, "waiting": 0},
+        {"zone_id": "창고", "alerts": 2, "detections": 3, "confirmed": 1, "dismissed": 0, "waiting": 1}]
+    assert stats["causes"] == [{"cause": "WELDING", "count": 2, "label": "용접"}, {"cause": "LIGHT", "count": 1, "label": "조명·노을"}]
 
 
 def test_history_is_per_detector_and_only_past(send):
@@ -82,7 +138,7 @@ def test_list_filters(client, send):
 
 
 @pytest.mark.parametrize("bad", [
-    {"value": "nan"}, {"value": "abc"}, {"sensor_type": "co"}, {"measured_at": "어제"},
+    {"sensor_type": "co"}, {"measured_at": "어제"},
     {"detector_id": ""}, {"image": b"not an image"},
 ])
 def test_invalid_input(client, send, bad, tmp_path):
@@ -101,14 +157,129 @@ def test_not_found_and_missing_body(client, send):
 
 
 def test_simultaneous_confirms_issue_one_receipt(client, send):
-    for _ in range(5):
-        send()
+    for i in range(5):
+        send(zone_id=f"{i}층")
     ids = [1, 2, 3, 4, 5] * 3
     with ThreadPoolExecutor(15) as pool:
         results = list(pool.map(lambda i: client.post(f"/api/events/{i}/confirm", json=OPERATOR), ids))
     receipts = [r.json()["receipt_no"] for r in results if r.status_code == 201]
     assert len(receipts) == len(set(receipts)) == 5
     assert {r.status_code for r in results} == {201, 409}
+
+
+@pytest.mark.parametrize("value", ["", None, "nan", "inf", "고장"])
+def test_sensor_fault_still_judges_photo(client, send, value):
+    send(value=0, filename="normal.jpg", measured_at="2026-12-24T13:50:00+09:00")
+    event = send(value=value).json()
+    assert event["sensor"]["fault"] and event["sensor"]["value"] is None and event["sensor"]["features"] is None
+    judgment = event["judgment"]
+    assert judgment["decision"] == "REVIEW" and judgment["image_score"] == 0.62 and len(judgment["boxes"]) == 1
+    assert judgment["sensor_score"] is None and judgment["shap"] is None and not judgment["sensor_abnormal"]
+    assert "센서 고장" in judgment["reason"]
+    assert client.get("/api/events?status=WAITING").json()[0]["sensor_fault"]
+    # 고장 기록은 다음 측정의 직전 값으로 쓰지 않는다
+    later = send(value=900, zone_id="다른 구역", measured_at="2026-12-24T14:10:00+09:00").json()
+    assert later["sensor"]["features"]["prev"] == 0 and not later["sensor"]["fault"]
+
+
+def test_sensor_fault_without_fire_is_shown(send):
+    event = send(value="", filename="normal.jpg").json()
+    assert (event["status"], event["judgment"]["decision"]) == ("WAITING", "REVIEW")
+
+
+def test_same_fire_is_one_alert_and_one_receipt(client, send):
+    results = [send().json() for _ in range(5)]
+    assert {r["id"] for r in results} == {1}
+    assert [r["detection"]["merged"] for r in results] == [False, True, True, True, True]
+    alerts = client.get("/api/events").json()
+    assert len(alerts) == 1 and alerts[0]["detected_count"] == 5
+    receipt = client.post("/api/events/1/confirm", json=OPERATOR).json()["receipt_no"]
+    assert code(client.post("/api/events/3/confirm", json=OPERATOR)) == (409, "ALREADY_HANDLED")
+    # 묶인 기록도 지워지지 않는다
+    assert client.get("/api/events/3").json()["merged_into"] == 1
+    # 관리자가 처리한 뒤에 또 울리면 새 알림이다
+    again = send().json()
+    assert again["id"] == 6 and again["status"] == "WAITING" and not again["detection"]["merged"]
+    assert client.get("/api/events/1").json()["receipt_no"] == receipt
+
+
+def test_review_is_escalated_to_report(client, send):
+    first = send(value=0).json()
+    assert first["judgment"]["decision"] == "REVIEW"
+    second = send(value=900, detector_id="SD-2", image=photo("PNG")).json()
+    assert second["id"] == 1 and second["judgment"]["decision"] == "REPORT" and second["sensor"]["detector_id"] == "SD-2"
+    assert client.get("/api/events/1/image").content == photo("PNG")
+    # 다시 약해져도 즉시 신고를 내리지 않는다
+    third = send(value=0).json()
+    assert third["judgment"]["decision"] == "REPORT" and third["detection"]["decision"] == "REVIEW"
+    receipt = client.post("/api/events/1/confirm", json=OPERATOR).json()["receipt_no"]
+    history = client.get(f"/api/reports/{receipt}").json()["history"]
+    assert [h["action"] for h in history] == ["DETECTED", "ESCALATED", "CONFIRMED", "RECEIVED"]
+
+
+def test_photo_with_fire_replaces_photo_without(send):
+    send(value="", filename="normal.jpg")
+    event = send(value="").json()
+    assert event["id"] == 1 and event["judgment"]["image_score"] == 0.62
+
+
+def test_other_zone_and_normal_are_not_merged(client, send):
+    send()
+    assert send(zone_id="B동-1층").json()["id"] == 2
+    normal = send(value=0, filename="normal.jpg").json()
+    assert normal["id"] == 3 and normal["status"] == "NORMAL"
+    assert client.get("/api/events/1").json()["detected_count"] == 1
+
+
+def test_simultaneous_detections_make_one_alert(client, send):
+    with ThreadPoolExecutor(10) as pool:
+        ids = {r.json()["id"] for r in pool.map(lambda _: send(), range(20))}
+    alerts = client.get("/api/events").json()
+    assert len(ids) == len(alerts) == 1 and alerts[0]["detected_count"] == 20
+
+
+def test_since_finds_alert_that_was_detected_again(client, send, monkeypatch):
+    from datetime import datetime
+    from app import config, main
+    at = lambda minute: lambda: datetime(2026, 12, 24, 14, minute, tzinfo=config.KST)
+    monkeypatch.setattr(main, "now", at(0))
+    send()
+    send(zone_id="B동-1층")
+    monkeypatch.setattr(main, "now", at(5))
+    send()
+    assert [r["id"] for r in client.get("/api/events").json()] == [1, 2]
+    assert [r["id"] for r in client.get("/api/events?since=2026-12-24T14:03:00").json()] == [1]
+
+
+def test_old_database_is_migrated(tmp_path):
+    (tmp_path / "data").mkdir()
+    conn = sqlite3.connect(tmp_path / "data" / "app.db")
+    conn.executescript(OLD_SCHEMA)
+    conn.close()
+    for _ in range(2):  # 다시 켜도 한 번만 옮긴다
+        with TestClient(create_app(tmp_path / "data", tmp_path / "models")) as c:
+            old = c.get("/api/events/7").json()
+            assert (old["detected_count"], old["judgment"]["sensor_score"]) == (1, 0.9)
+            assert c.get("/api/reports/119-20261223-0001").json()["event_id"] == 7
+    conn = sqlite3.connect(tmp_path / "data" / "app.db")
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert not [n for n, in conn.execute("SELECT name FROM sqlite_master") if n.startswith("old_")]
+    assert "old_" not in "".join(s or "" for s, in conn.execute("SELECT sql FROM sqlite_master"))
+    conn.close()
+    with TestClient(create_app(tmp_path / "data", tmp_path / "models")) as c:
+        new = c.post("/api/events", files={"image": ("fire.jpg", photo())}, data={
+            "detector_id": "a", "sensor_type": "smoke", "value": "", "zone_id": "z", "measured_at": "2026-12-24T14:00:00"})
+        assert new.status_code == 201 and new.json()["id"] == 8
+
+
+def test_version_1_database_gets_cause_column(tmp_path, client):
+    with client.app.state.db.connect() as conn:
+        conn.executescript("ALTER TABLE events DROP COLUMN dismiss_cause; PRAGMA user_version = 1;"
+                           "INSERT INTO sensor_readings VALUES (1, 'a', 'smoke', 900, 't');"
+                           "INSERT INTO events (id, reading_id, zone_id, image_file, received_at, last_received_at, status)"
+                           " VALUES (1, 1, 'z', 'x.jpg', 't', 't', 'DISMISSED');")
+    with TestClient(create_app(tmp_path / "data", tmp_path / "models")) as c:
+        assert c.get("/api/stats").json()["causes"] == [{"cause": None, "count": 1, "label": "기록 없음"}]
 
 
 def test_demo_page(client):

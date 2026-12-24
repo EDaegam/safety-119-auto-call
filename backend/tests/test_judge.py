@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from app.features import FEATURES, make_features
-from app.judge import decide, truncate
+from app.judge import decide, severity, truncate
 
 T = datetime(2025, 7, 17, 18, 0)
 
@@ -15,6 +15,19 @@ T = datetime(2025, 7, 17, 18, 0)
 ])
 def test_decision_table(image, sensor, expected):
     assert decide(image, sensor)[0] == expected
+
+
+@pytest.mark.parametrize("image", [0.0, 0.3, 0.9])
+def test_sensor_fault_always_needs_a_person(image):
+    decision, abnormal, reason = decide(image, None)
+    assert (decision, abnormal) == ("REVIEW", False) and "센서 고장" in reason
+
+
+def test_severity_order():
+    steps = [("REVIEW", 0.0, False), ("REVIEW", 0.0, True), ("REVIEW", 0.2, False), ("REVIEW", 0.6, False), ("REPORT", 0.5, True)]
+    ranks = [severity(*s) for s in steps]
+    assert ranks == sorted(set(ranks))
+    assert severity("REVIEW", 0.6, False) == severity("REVIEW", 0.9, False)  # 확신도가 조금 흔들려도 화면을 바꾸지 않는다
 
 
 def test_reason_does_not_round_up_over_threshold():
