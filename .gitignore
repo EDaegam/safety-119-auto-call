@@ -27,3 +27,7 @@ dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# 동영상 판정용 영상 (저작권 때문에 올리지 않음)
+videos/*.mp4
+videos/*.jpg

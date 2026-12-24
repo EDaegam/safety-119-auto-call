@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>동영상 판정</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css">
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{display:flex;flex-direction:column;gap:18px;padding:20px 28px 22px;background:#000;color:#fff;font:16px/1.45 'Pretendard','Malgun Gothic',sans-serif;letter-spacing:-.01em;word-break:keep-all}
+[hidden]{display:none!important}
+button{font:inherit;font-weight:700;height:44px;padding:0 20px;border:1px solid #777;border-radius:2px;background:#000;color:#fff;cursor:pointer;white-space:nowrap}
+button:hover{background:#222}button.main{background:#fff;border-color:#fff;color:#0a0a0a}button.main:hover{background:#dcdcdc}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.steps{display:flex;gap:24px;list-style:none;padding:0;margin-left:auto;font-size:18px;font-weight:500;color:#8a8a8a;white-space:nowrap}
+.steps li.on{color:#fff;font-weight:700}
+#msg{color:#ff8a78;font-size:17px}
+#empty{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px}
+#empty h1{font-size:28px;letter-spacing:-.03em}#empty>p{font-size:17px;color:#c4c4c4}
+#lib{flex:1;min-height:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;align-content:start;overflow-y:auto;margin-top:12px;padding:3px;scrollbar-color:#555 #000}
+#lib button{height:auto;padding:0;border:0;text-align:left;background:#1a1a1a;white-space:normal}
+#lib button:hover{outline:3px solid #fff}
+#lib img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+#lib b,#lib span{display:block;padding:0 11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lib b{padding-top:9px;font-size:18px}#lib span{padding-bottom:10px;font-size:15px;font-weight:500;color:#b4b4b4}
+#work{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:20px;--vh:calc(100vh - 430px)}
+.cap{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px;font-size:17px;color:#c4c4c4;white-space:nowrap}
+.cap b{font-size:20px;color:#fff}
+.pic{position:relative;height:min(var(--vh),calc((100vw - 76px)/2*.5625));min-height:190px;background:#111;overflow:hidden}
+video{display:block;width:100%;height:100%;object-fit:contain;background:#111}
+.hold{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%}
+.hold img{display:block;width:100%;height:100%}
+.bx{position:absolute;border:4px solid #e5341b}
+.bx b{position:absolute;left:-4px;bottom:100%;padding:2px 9px;background:#e5341b;font-size:18px;white-space:nowrap}
+.bx.in b{bottom:auto;top:0}.bx.rt b{left:auto;right:-4px}
+.bx.smoke{border-color:#fff}.bx.smoke b{background:#fff;color:#0a0a0a}
+.now{display:flex;align-items:center;gap:28px;min-height:62px}
+#say{flex:1;min-width:0;font-size:32px;font-weight:700;letter-spacing:-.03em;white-space:nowrap}
+#say.al{color:#ff6a55}
+.cnt{display:flex;align-items:center;gap:10px;font-size:18px;color:#c4c4c4;white-space:nowrap}
+.cnt i{width:64px;height:24px;background:#333}.cnt i.on{background:#f2b705}.cnt.al i.on{background:#e5341b}
+#strip{display:flex;gap:10px;overflow-x:auto;overflow-y:hidden;padding-bottom:8px;scrollbar-color:#555 #000}
+.th{flex:none;width:148px;height:auto;padding:0;border:0;text-align:left;font-weight:500;background:#1a1a1a}
+.th img{display:block;width:148px;height:83px;object-fit:contain;background:#111}
+.th span{display:flex;justify-content:space-between;padding:5px 8px;font-size:15px;color:#c4c4c4;font-variant-numeric:tabular-nums}
+.th.hit b{color:#fff}.th.on{outline:3px solid #fff;outline-offset:-3px}
+@media(min-height:860px) and (min-width:761px){#strip{flex:1;min-height:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));align-content:start;overflow-x:hidden;overflow-y:auto}.th,.th img{width:100%}.th img{height:auto;aspect-ratio:16/9}}
+@media(max-width:1100px){.steps{margin-left:0;width:100%}}
+@media(max-width:760px){#lib{grid-template-columns:1fr 1fr;overflow:visible}body{padding:16px;height:auto}.two{grid-template-columns:1fr}.pic{height:calc((100vw - 32px)*.5625)}.now{flex-wrap:wrap;gap:10px}#say{font-size:24px;flex-basis:100%}.steps{gap:14px;font-size:15px}.cap{font-size:15px}}
+@media(max-height:760px){#lib{grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}#lib b{font-size:15px;padding:6px 8px 0}#lib span{font-size:13px;padding:0 8px 7px}#empty h1{font-size:24px}body{padding:12px 24px;gap:10px}#work{gap:10px}.two{--vh:calc(100vh - 334px)}.now{min-height:44px}#say{font-size:27px}}
+</style></head><body>
+<div class="bar"><button class="main" id="pick">내 영상 넣기</button><button id="list" hidden>영상 목록</button><input type="file" id="file" accept="video/mp4,video/quicktime,video/webm,video/x-msvideo,.mp4,.mov,.webm,.avi" hidden><p id="msg" role="alert"></p>
+<ol class="steps" id="steps"><li>동영상 받기</li><li>1초마다 1장 뽑기</li><li>사진 판정</li><li>3장 연속 확인</li></ol></div>
+<div id="empty"><h1>영상을 고르면 서버가 1초마다 한 장을 뽑아 판정합니다</h1><p>내 영상은 100MB 이하 · 앞에서부터 3분까지 · 알림 기록에는 남지 않음</p><div id="lib"></div></div>
+<div id="work" hidden>
+<div class="two"><div><p class="cap"><b>받은 동영상</b><span id="name"></span></p><div class="pic"><video id="v" muted playsinline controls></video></div></div>
+<div><p class="cap"><b>서버가 뽑은 사진</b><span id="cutT"></span></p><div class="pic"><div class="hold" id="hold" hidden><img id="im" alt="동영상에서 뽑은 사진"><div id="bx"></div></div></div></div></div>
+<div class="now"><p id="say" aria-live="polite">판정을 기다리는 중</p><div class="cnt" id="cnt"><span>연속</span><i></i><i></i><i></i></div></div>
+<div id="strip"></div></div>
+<script>
+const $=i=>document.getElementById(i),v=$('v'),NAME={smoke:'연기',fire:'불꽃',fire_large:'큰 불꽃',fire_xlarge:'아주 큰 불꽃'}
+let F=[],xhr=null,shown=-1,made=0,url='',job=0,playing=false,fake=null,finished=false
+const step=n=>[...$('steps').children].forEach((e,k)=>e.classList.toggle('on',k<=n))
+const clock=()=>fake!==null?(performance.now()-fake)/1000:v.currentTime
+function fail(t){$('msg').textContent=t;if(!F.length){$('work').hidden=true;$('empty').hidden=false;$('list').hidden=true;step(-1)}}
+function show(k){
+ shown=k;const f=F[k];$('hold').hidden=false
+ const p=$('hold').parentElement.getBoundingClientRect(),z=Math.min(p.width/f.w,p.height/f.h);$('hold').style.width=f.w*z+'px';$('hold').style.height=f.h*z+'px'
+ $('im').src=f.src;$('bx').innerHTML=f.boxes.map((b,j)=>`<i class="bx ${b.label==='smoke'?'smoke':''}${b.y*f.h*z<34?' in':''}${b.x>.72?' rt':''}" style="left:${b.x*100}%;top:${b.y*100}%;width:${b.w*100}%;height:${b.h*100}%">${j?'':`<b style="font-style:normal">${NAME[b.label]} ${b.conf.toFixed(2)}</b>`}</i>`).join('')
+ $('cutT').textContent=f.t+'초 사진'+(f.skipped?' · 사이 '+f.skipped+'장 넘김':'')
+ const b=f.boxes[0];$('say').textContent=!b?'감지 없음':f.alarm?`${NAME[b.label]} 감지 · 3장 연속이라 현장 확인`:`${NAME[b.label]} 감지 · ${f.run}장 연속`
+ $('say').className=f.alarm?'al':'';$('cnt').className='cnt'+(f.alarm?' al':'');[...$('cnt').querySelectorAll('i')].forEach((e,n)=>e.classList.toggle('on',n<f.run))
+ step(b?3:2);while(made<=k)thumb(made++)
+ const s=$('strip');[...s.children].forEach((e,n)=>e.classList.toggle('on',n===k));const c=s.children[k];if(c.offsetLeft-s.offsetLeft<s.scrollLeft||c.offsetLeft-s.offsetLeft+c.offsetWidth>s.scrollLeft+s.clientWidth)s.scrollLeft=c.offsetLeft-s.offsetLeft-s.clientWidth+c.offsetWidth*2
+ const y=c.offsetTop-s.offsetTop;if(y<s.scrollTop||y+c.offsetHeight>s.scrollTop+s.clientHeight)s.scrollTop=y+c.offsetHeight+8-s.clientHeight
+}
+function thumb(n){const f=F[n],b=f.boxes[0],e=document.createElement('button');e.className='th'+(b?' hit':'');e.innerHTML=`<img src="${f.src}" alt=""><span>${f.t}초<b>${b?NAME[b.label]+' '+b.conf.toFixed(2):'없음'}</b></span>`;e.onclick=()=>{v.pause();if(fake===null)v.currentTime=f.t+.02;else fake=performance.now()-f.t*1000;show(n)};$('strip').append(e)}
+setInterval(()=>{if(!F.length||(v.paused&&!v.ended&&fake===null&&shown>=0&&!v.seeking&&Math.abs(F[shown].t-v.currentTime)<1))return;const t=v.ended&&fake===null?1e9:clock();let k=-1;for(let n=0;n<F.length&&F[n].t<=t+.03;n++)k=n;if(k>=0&&k!==shown)show(k)},60)
+function start(){if(playing)return;playing=true;if(v.error)fake=performance.now();else v.play().catch(()=>{if(v.error)fake=performance.now()})}
+v.onerror=()=>{if(playing&&fake===null)fake=performance.now()}
+function reset(){if(xhr)xhr.abort();F=[];shown=-1;made=0;playing=false;fake=null;finished=false;$('msg').textContent='';$('strip').innerHTML='';$('hold').hidden=true;$('cutT').textContent='';$('say').textContent='서버로 보내는 중';$('say').className='';$('cnt').className='cnt';[...$('cnt').querySelectorAll('i')].forEach(e=>e.classList.remove('on'));return ++job}
+function send(file,name,lib){
+ const id=reset()
+ if(file&&file.size>100*1024*1024)return fail('100MB 이하 동영상만 받습니다')
+ if(url)URL.revokeObjectURL(url);url=file?URL.createObjectURL(file):'';v.src=file?url:'/video/lib/'+lib+'.mp4';$('name').textContent=name;$('empty').hidden=true;$('work').hidden=false;$('list').hidden=false;step(0);if(!file)$('say').textContent='서버가 사진을 뽑는 중'
+ const x=xhr=new XMLHttpRequest();let at=0;x.open('POST','/video/judge'+(file?'':'?id='+lib));x.setRequestHeader('x-video','1');x.setRequestHeader('content-type','application/octet-stream')
+ x.upload.onprogress=e=>{if(id===job&&e.lengthComputable&&!F.length)$('say').textContent=e.loaded<e.total?'서버로 보내는 중 '+Math.round(e.loaded/e.total*100)+'%':'서버가 사진을 뽑는 중'}
+ const read=()=>{if(id!==job||x.status!==200)return;let n;while((n=x.responseText.indexOf('\n',at))>=0){const d=JSON.parse(x.responseText.slice(at,n));at=n+1;if(d.error)fail(d.error);else if(d.done)finished=true;else{d.src='data:image/jpeg;base64,'+d.img;delete d.img;F.push(d);if(F.length===1){step(1);start()}}}}
+ x.onprogress=read;x.onload=()=>{if(id!==job)return;read();if(x.status!==200){let t='';try{t=JSON.parse(x.responseText).error}catch{}fail(t||'서버가 동영상을 받지 못했습니다')}else if(!finished&&!$('msg').textContent)fail('판정이 중간에 끊겼습니다')}
+ x.onerror=()=>{if(id===job)fail('서버에 연결하지 못했습니다')};x.send(file)
+}
+$('pick').onclick=()=>$('file').click()
+$('file').onchange=e=>{const f=e.target.files[0];if(f)send(f,f.name);e.target.value=''}
+$('list').onclick=()=>{reset();v.pause();v.removeAttribute('src');v.load();$('work').hidden=true;$('empty').hidden=false;$('list').hidden=true;step(-1)}
+fetch('/video/list').then(r=>r.json()).then(L=>L.forEach(o=>{const e=document.createElement('button'),t=o.sec<60?o.sec+'초':Math.floor(o.sec/60)+'분 '+(o.sec%60)+'초';e.dataset.id=o.id;e.innerHTML=`<img src="/video/lib/${o.id}.jpg" alt=""><b>${o.name}</b><span>${t} · ${o.fast?'빨리 감음 · NIST':'유튜브'}</span>`;e.onclick=()=>send(null,o.source+(o.fast?' · 빨리 감은 영상':''),o.id);$('lib').append(e)})).catch(()=>fail('영상 목록을 불러오지 못했습니다'))
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)send(f,f.name)})
+addEventListener('resize',()=>{if(shown>=0)show(shown)})
+addEventListener('message',e=>{if(e.origin===location.origin&&e.data==='119pause')v.pause()})
+</script></body></html>
