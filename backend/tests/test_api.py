@@ -286,6 +286,15 @@ def test_photo_with_fire_replaces_photo_without(send):
     assert event["id"] == 1 and event["judgment"]["image_score"] == 0.62
 
 
+def test_high_value_is_abnormal_even_if_model_says_normal(client, send, monkeypatch):
+    monkeypatch.setattr(client.app.state.sensor_model, "predict", lambda features: (0.1, None))
+    high = send(value=800).json()["judgment"]
+    assert (high["decision"], high["sensor_abnormal"], high["sensor_score"]) == ("REPORT", True, 0.1)
+    assert "기준값 58.5% 이상" in high["reason"]
+    assert send(value=500, zone_id="A동-1층", filename="normal.jpg").json()["judgment"]["decision"] == "NORMAL"
+    assert send(value=720, sensor_type="heat", zone_id="A동-2층").json()["judgment"]["sensor_abnormal"]
+
+
 def test_other_zone_and_normal_are_not_merged(client, send):
     send()
     assert send(zone_id="B동-1층").json()["id"] == 2

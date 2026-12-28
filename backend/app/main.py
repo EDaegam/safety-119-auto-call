@@ -18,7 +18,7 @@ from starlette.exceptions import HTTPException
 from . import config
 from .db import Database
 from .features import make_features
-from .judge import decide, severity, truncate
+from .judge import decide, over_limit, severity, truncate
 from .predictors import load_models
 
 NO_PHOTO = "no-photo"            # 사진이 없는 감지의 image_file. 같은 이름의 파일은 만들지 않는다
@@ -275,7 +275,8 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
                     features = make_features(reading, sensor_type, measured, history)
                     sensor_score, contribs = app.state.sensor_model.predict(features)
                     sensor_score = truncate(sensor_score)
-                decision, abnormal, reason = decide(image_score if photo else None, sensor_score, image_fault, sensor_fault)
+                decision, abnormal, reason = decide(image_score if photo else None, sensor_score, image_fault, sensor_fault,
+                                                    over_limit(features["val"], sensor_type) if features else "")
                 shap = contribs and sorted(
                     ({"feature": f, "value": clean(features[f]), "contribution": round(c, 3)}
                      for f, c in contribs.items()), key=lambda s: -abs(s["contribution"]))

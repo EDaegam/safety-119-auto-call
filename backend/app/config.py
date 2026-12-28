@@ -22,5 +22,9 @@ IMAGE_REVIEW = 0.15
 IMAGE_REPORT = 0.5
 SENSOR_ABNORMAL = 0.5
 
+# 기준값 규칙. 측정값이 이 이상이면 센서 모델이 정상이라고 해도 센서 이상으로 본다 (연기 %, 온도 °C)
+# 2025년 2~6월 데이터에서 놓치는 경보가 없고 오탐이 가장 적은 값 (model/sensor/colab_rule_compare.py의 규칙 2)
+SENSOR_LIMIT = {"smoke": 58.5, "heat": 71.2}
+
 # 나올 수 있는 센서 값 범위. 원래 측정값(× 10) 단위이고, 벗어나면 센서 고장으로 본다
 SENSOR_RANGE = {"smoke": (0, 1000), "heat": (-300, 1500)}  # 연기 0~100%, 온도 -30~150°C
