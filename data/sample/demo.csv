@@ -14,3 +14,9 @@ normal,20,SD-0102,smoke,0,B동-1층,normal.jpg,NORMAL
 fault,0,SD-0202,smoke,0,B동-2층,normal.jpg,NORMAL
 fault,10,SD-0202,smoke,0,B동-2층,normal.jpg,NORMAL
 fault,20,SD-0202,smoke,,B동-2층,fire.jpg,REVIEW
+nophoto,0,SD-0102,smoke,0,A동-1층,normal.jpg,NORMAL
+nophoto,10,SD-0102,smoke,0,A동-1층,normal.jpg,NORMAL
+nophoto,20,SD-0102,smoke,900,A동-1층,,REVIEW
+nozone,0,SD-0999,smoke,0,,normal.jpg,NORMAL
+nozone,10,SD-0999,smoke,0,,normal.jpg,NORMAL
+nozone,20,SD-0999,smoke,900,,fire.jpg,REPORT

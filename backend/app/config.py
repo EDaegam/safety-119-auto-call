@@ -6,6 +6,8 @@ from pathlib import Path
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("DATA_DIR", BACKEND_DIR / "data"))
 MODEL_DIR = Path(os.getenv("MODEL_DIR", BACKEND_DIR / "models"))
+# 등록된 구역. 여기에 없거나 비어 있으면 "위치 확인 필요"로 표시한다
+ZONES = [z.strip() for z in os.getenv("ZONES", "A동-1층,A동-2층,A동-3층,B동-1층,B동-2층").split(",") if z.strip()]
 SAMPLE_IMAGE_DIR = BACKEND_DIR.parent / "data" / "sample" / "images"
 CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*").split(",")
 
