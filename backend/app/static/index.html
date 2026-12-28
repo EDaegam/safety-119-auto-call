@@ -244,7 +244,7 @@ function photo(e) {
 
 function shap(e) {
   const list = e.judgment.shap, title = h("h3", {}, "센서 판정 근거 (SHAP)");
-  if (e.sensor.fault) return h("div", {}, title, h("p", { className: "sub" }, "센서 값이 없어 사진만으로 판정했습니다. 감지기를 점검해 주세요."));
+  if (e.sensor.fault) return h("div", {}, title, h("p", { className: "sub" }, "센서 값이 없거나 범위를 벗어나 사진만으로 판정했습니다. 감지기를 점검해 주세요."));
   if (!list) return h("div", {}, title, h("p", { className: "sub" }, "센서 모델이 임시 판정이라 근거 값이 없습니다."));
   const unit = SENSOR[e.sensor.sensor_type][1];
   const names = { val: ["현재 값", unit], diff: ["직전보다 오른 정도", unit], prev: ["직전 값", unit],
@@ -356,7 +356,7 @@ function render(e) {
     h("div", { className: "cols" }, h("div", {}, photo(e), actions(e)), h("div", {},
       h("h3", {}, "센서 기록"),
       h("dl", { className: "facts" }, ...fact(kind, e.sensor.detector_id), ...fact("측정 시각", time(e.measured_at)),
-        ...(e.sensor.fault ? fact("상태", h("span", { className: "REVIEW" }, "센서 고장 (측정값 없음)")) : [
+        ...(e.sensor.fault ? fact("상태", h("span", { className: "REVIEW" }, "센서 고장 (쓸 수 있는 측정값 없음)")) : [
           ...fact("측정값", f.prev == null ? `${f.val}${unit}` : `${f.prev}${unit} → ${f.val}${unit}`),
           ...fact("화재 확률", cut(j.sensor_score))])),
       shap(e))));

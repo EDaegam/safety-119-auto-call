@@ -167,7 +167,7 @@ def test_simultaneous_confirms_issue_one_receipt(client, send):
     assert {r.status_code for r in results} == {201, 409}
 
 
-@pytest.mark.parametrize("value", ["", None, "nan", "inf", "고장"])
+@pytest.mark.parametrize("value", ["", None, "nan", "inf", "고장", -999, 99999])
 def test_sensor_fault_still_judges_photo(client, send, value):
     send(value=0, filename="normal.jpg", measured_at="2026-12-24T13:50:00+09:00")
     event = send(value=value).json()
@@ -180,6 +180,16 @@ def test_sensor_fault_still_judges_photo(client, send, value):
     # 고장 기록은 다음 측정의 직전 값으로 쓰지 않는다
     later = send(value=900, zone_id="다른 구역", measured_at="2026-12-24T14:10:00+09:00").json()
     assert later["sensor"]["features"]["prev"] == 0 and not later["sensor"]["fault"]
+
+
+@pytest.mark.parametrize("sensor_type, value, fault", [
+    ("smoke", 0, False), ("smoke", 1000, False), ("smoke", -1, True), ("smoke", 1001, True),
+    ("heat", -300, False), ("heat", 1500, False), ("heat", -301, True), ("heat", 1501, True)])
+def test_impossible_value_is_sensor_fault(send, sensor_type, value, fault):
+    event = send(sensor_type=sensor_type, value=value, filename="normal.jpg").json()
+    assert event["sensor"]["fault"] is fault
+    if fault:
+        assert event["judgment"]["decision"] == "REVIEW"
 
 
 def test_sensor_fault_without_fire_is_shown(send):

@@ -19,3 +19,6 @@ DISMISS_CAUSES = {"WELDING": "용접", "LIGHT": "조명·노을", "STEAM_DUST": 
 IMAGE_REVIEW = 0.15
 IMAGE_REPORT = 0.5
 SENSOR_ABNORMAL = 0.5
+
+# 나올 수 있는 센서 값 범위. 원래 측정값(× 10) 단위이고, 벗어나면 센서 고장으로 본다
+SENSOR_RANGE = {"smoke": (0, 1000), "heat": (-300, 1500)}  # 연기 0~100%, 온도 -30~150°C
