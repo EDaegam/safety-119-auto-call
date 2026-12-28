@@ -21,6 +21,8 @@ from .features import make_features
 from .judge import decide, severity, truncate
 from .predictors import load_models
 
+NO_PHOTO = "no-photo"            # 사진이 없는 감지의 image_file. 같은 이름의 파일은 만들지 않는다
+UNKNOWN_ZONE = "위치 모름"
 IMAGE_TYPES = {"JPEG": (".jpg", "image/jpeg"), "PNG": (".png", "image/png")}
 
 EVENT_SQL = """
@@ -59,31 +61,42 @@ def parse_time(text: str, field: str) -> datetime:
         raise ApiError(400, "INVALID_INPUT", f"{field}: 시간 형식이 아닙니다 (예: 2026-12-24T14:03:21+09:00)")
 
 
-def parse_value(text: str | None, sensor_type: str) -> float | None:
-    """비어 있거나 숫자가 아니거나 나올 수 없는 값이면 센서 고장으로 보고 None을 준다. 같이 온 사진은 판정해야 하므로 거절하지 않는다."""
+def parse_value(text: str | None, sensor_type: str) -> tuple[float | None, str]:
+    """(측정값, 고장 내용). 쓸 수 없는 값이면 센서 고장으로 보고 None을 준다. 같이 온 사진은 판정해야 하므로 거절하지 않는다."""
     try:
         value = float(text)
     except (TypeError, ValueError):
-        return None
+        value = math.nan
+    if not math.isfinite(value):
+        return None, "측정값 없음"
     low, high = config.SENSOR_RANGE[sensor_type]
-    return value if low <= value <= high else None  # NaN과 무한대도 여기서 걸러진다
+    if not low <= value <= high:
+        return None, f"나올 수 없는 값 {value * 0.1:.6g}{'%' if sensor_type == 'smoke' else '°C'}"
+    return value, ""
+
+
+def parse_zone(text: str | None, detector_id: str) -> str:
+    """위치가 비어 있으면 감지기 ID로 구분한다. 어디인지 모르는 다른 불끼리 한 알림에 묶이면 안 된다."""
+    return (text or "").strip() or f"{UNKNOWN_ZONE} ({detector_id})"
 
 
 def now() -> datetime:
     return to_kst(datetime.now(config.KST))
 
 
-def read_image(upload: UploadFile) -> tuple[bytes, Image.Image, str]:
-    """(원본 바이트, 디코딩한 사진, 확장자)"""
-    data = upload.file.read(config.MAX_IMAGE_BYTES + 1)
+def read_image(upload: UploadFile | None) -> tuple[tuple[bytes, Image.Image, str] | None, str]:
+    """((원본 바이트, 디코딩한 사진, 확장자), 고장 내용). 쓸 수 없는 사진이면 None을 주고 센서만으로 판정한다."""
+    data = upload.file.read(config.MAX_IMAGE_BYTES + 1) if upload else b""
+    if not data:
+        return None, "사진 없음"
     if len(data) > config.MAX_IMAGE_BYTES:
-        raise ApiError(400, "INVALID_INPUT", "image: 10MB 이하만 받습니다")
+        return None, "사진이 10MB를 넘음"
     try:
         image = Image.open(io.BytesIO(data), formats=list(IMAGE_TYPES))
         ext = IMAGE_TYPES[image.format][0]
-        return data, image.convert("RGB"), ext
+        return (data, image.convert("RGB"), ext), ""
     except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
-        raise ApiError(400, "INVALID_INPUT", "image: 열 수 있는 jpg 또는 png 사진이 아닙니다")
+        return None, "열 수 없는 사진"
 
 
 def clean(number: float, digits: int = 4) -> float | None:
@@ -98,17 +111,23 @@ def get_event(conn, event_id: int):
     return row
 
 
+def seen_score(row) -> float | None:
+    return None if row["image_file"] == NO_PHOTO else row["image_score"]
+
+
 def event_summary(row) -> dict:
     return {
         "id": row["id"],
         "zone_id": row["zone_id"],
+        "zone_known": row["zone_id"] in config.ZONES,
         "detector_id": row["detector_id"],
         "measured_at": row["measured_at"],
         "received_at": row["received_at"],
         "last_received_at": row["last_received_at"],
         "detected_count": row["detected_count"],
         "decision": row["decision"],
-        "image_score": row["image_score"],
+        "image_score": seen_score(row),
+        "image_fault": row["image_file"] == NO_PHOTO,
         "sensor_abnormal": bool(row["sensor_abnormal"]),
         "sensor_fault": row["value"] is None,
         "status": row["status"],
@@ -120,6 +139,7 @@ def event_detail(row) -> dict:
     return {
         "id": row["id"],
         "zone_id": row["zone_id"],
+        "zone_known": row["zone_id"] in config.ZONES,
         "measured_at": row["measured_at"],
         "received_at": row["received_at"],
         "last_received_at": row["last_received_at"],
@@ -133,12 +153,12 @@ def event_detail(row) -> dict:
             "fault": row["value"] is None,
             "features": json.loads(row["features"]),
         },
-        "image_url": f"/api/events/{row['id']}/image",
+        "image_url": None if row["image_file"] == NO_PHOTO else f"/api/events/{row['id']}/image",
         "status": row["status"],
         "judgment": {
             "decision": row["decision"],
             "reason": row["reason"],
-            "image_score": row["image_score"],
+            "image_score": seen_score(row),
             "sensor_score": row["sensor_score"],
             "sensor_abnormal": bool(row["sensor_abnormal"]),
             "boxes": json.loads(row["boxes"]),
@@ -165,8 +185,8 @@ def merge_into_waiting(conn, event_id: int, zone_id: str, at: str) -> int:
     conn.execute("UPDATE events SET status = 'MERGED', merged_into = ? WHERE id = ?", (alert_id, event_id))
     conn.execute("UPDATE events SET detected_count = detected_count + 1, last_received_at = ? WHERE id = ?",
                  (at, alert_id))
-    if (severity(new["decision"], new["image_score"], new["sensor_abnormal"])
-            > severity(shown["decision"], shown["image_score"], shown["sensor_abnormal"])):
+    if (severity(new["decision"], new["image_score"], new["sensor_abnormal"], new["image_file"] != NO_PHOTO)
+            > severity(shown["decision"], shown["image_score"], shown["sensor_abnormal"], shown["image_file"] != NO_PHOTO)):
         conn.execute("UPDATE events SET shown_id = ? WHERE id = ?", (event_id, alert_id))
         action = "ESCALATED" if new["decision"] != shown["decision"] else "UPDATED"
         add_history(conn, alert_id, at, action, "system", f"{new['decision']}: {new['reason']}")
@@ -222,22 +242,26 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
         detector_id: Text,
         sensor_type: Annotated[Literal["smoke", "heat"], Form()],
         measured_at: Text,
-        zone_id: Text,
-        image: Annotated[UploadFile, File(description="jpg 또는 png")],
+        zone_id: Annotated[str | None, Form(
+            max_length=100, description="구역. 비어 있거나 등록되지 않은 구역이면 위치 확인 필요로 표시")] = None,
+        image: Annotated[UploadFile | None, File(
+            description="jpg 또는 png. 없거나 열 수 없으면 센서만으로 판정")] = None,
         value: Annotated[str | None, Form(
             description="원래 측정값 (연기 90% → 900). 비어 있거나 숫자가 아니거나 범위(연기 0~1000, 온도 -300~1500)를 벗어나면 센서 고장으로 보고 사진만 판정")] = None,
     ):
-        reading = parse_value(value, sensor_type)
+        reading, sensor_fault = parse_value(value, sensor_type)
+        zone = parse_zone(zone_id, detector_id)
         measured = parse_time(measured_at, "measured_at")
-        data, picture, ext = read_image(image)
-        boxes = app.state.image_model.predict(picture, image.filename or "")
+        photo, image_fault = read_image(image)
+        boxes = app.state.image_model.predict(photo[1], image.filename or "") if photo else []
         for box in boxes:
             box["confidence"] = truncate(box["confidence"])
         boxes.sort(key=lambda b: -b["confidence"])
         image_score = boxes[0]["confidence"] if boxes else 0.0
 
-        image_path = image_dir / f"{uuid.uuid4().hex}{ext}"
-        image_path.write_bytes(data)
+        image_path = image_dir / (f"{uuid.uuid4().hex}{photo[2]}" if photo else NO_PHOTO)
+        if photo:
+            image_path.write_bytes(photo[0])
         try:
             # 같은 감지기의 기록이 동시에 들어와도 이전 값을 빠뜨리지 않게 잠금 안에서 읽고 쓴다
             with app.state.db.connect(write=True) as conn:
@@ -251,7 +275,7 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
                     features = make_features(reading, sensor_type, measured, history)
                     sensor_score, contribs = app.state.sensor_model.predict(features)
                     sensor_score = truncate(sensor_score)
-                decision, abnormal, reason = decide(image_score, sensor_score)
+                decision, abnormal, reason = decide(image_score if photo else None, sensor_score, image_fault, sensor_fault)
                 shap = contribs and sorted(
                     ({"feature": f, "value": clean(features[f]), "contribution": round(c, 3)}
                      for f, c in contribs.items()), key=lambda s: -abs(s["contribution"]))
@@ -263,7 +287,7 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
                 event_id = conn.execute(
                     "INSERT INTO events (reading_id, zone_id, image_file, received_at, last_received_at, status) "
                     "VALUES (?, ?, ?, ?, ?, ?)",
-                    (reading_id, zone_id, image_path.name, received, received,
+                    (reading_id, zone, image_path.name, received, received,
                      "NORMAL" if decision == "NORMAL" else "WAITING")).lastrowid
                 conn.execute(
                     "INSERT INTO judgments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -274,7 +298,7 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
                      json.dumps({"image": app.state.image_model.version,
                                  "sensor": app.state.sensor_model.version})))
                 add_history(conn, event_id, received, "DETECTED", "system", f"{decision}: {reason}")
-                alert_id = event_id if decision == "NORMAL" else merge_into_waiting(conn, event_id, zone_id, received)
+                alert_id = event_id if decision == "NORMAL" else merge_into_waiting(conn, event_id, zone, received)
                 # 묶였으면 묶인 알림을 돌려주고, 방금 보낸 감지의 결과는 detection에 따로 담는다
                 return {**event_detail(get_event(conn, alert_id)),
                         "detection": {"id": event_id, "decision": decision, "reason": reason,
@@ -353,16 +377,17 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
     @app.get("/api/stats", summary="구역별 알림 수와 오탐 원인")
     def read_stats():
         with app.state.db.connect() as conn:
-            zones = conn.execute("""
-                SELECT zone_id, COUNT(*) AS alerts, SUM(detected_count) AS detections,
+            # 위치를 모르는 알림은 감지기마다 이름이 다르므로 통계에서는 한 줄로 합친다
+            zones = conn.execute(f"""
+                SELECT CASE WHEN zone_id LIKE '{UNKNOWN_ZONE} (%' THEN '{UNKNOWN_ZONE}' ELSE zone_id END AS zone, COUNT(*) AS alerts, SUM(detected_count) AS detections,
                        SUM(status = 'CONFIRMED') AS confirmed, SUM(status = 'DISMISSED') AS dismissed,
                        SUM(status = 'WAITING') AS waiting
                 FROM events WHERE status IN ('WAITING', 'CONFIRMED', 'DISMISSED')
-                GROUP BY zone_id ORDER BY alerts DESC, zone_id""").fetchall()
+                GROUP BY zone ORDER BY alerts DESC, zone""").fetchall()
             causes = conn.execute("""
                 SELECT dismiss_cause AS cause, COUNT(*) AS count FROM events
                 WHERE status = 'DISMISSED' GROUP BY dismiss_cause ORDER BY count DESC, cause""").fetchall()
-        return {"zones": [dict(z) for z in zones],
+        return {"zones": [{"zone_id": z["zone"], **{k: z[k] for k in z.keys() if k != "zone"}} for z in zones],
                 "causes": [{**dict(c), "label": config.DISMISS_CAUSES.get(c["cause"], "기록 없음")} for c in causes]}
 
     @app.get("/", include_in_schema=False)

@@ -139,7 +139,7 @@ def test_list_filters(client, send):
 
 @pytest.mark.parametrize("bad", [
     {"sensor_type": "co"}, {"measured_at": "어제"},
-    {"detector_id": ""}, {"image": b"not an image"},
+    {"detector_id": ""}, {"zone_id": "가" * 101},
 ])
 def test_invalid_input(client, send, bad, tmp_path):
     assert code(send(**bad)) == (400, "INVALID_INPUT")
@@ -189,12 +189,65 @@ def test_impossible_value_is_sensor_fault(send, sensor_type, value, fault):
     event = send(sensor_type=sensor_type, value=value, filename="normal.jpg").json()
     assert event["sensor"]["fault"] is fault
     if fault:
-        assert event["judgment"]["decision"] == "REVIEW"
+        assert event["judgment"]["decision"] == "REVIEW" and "나올 수 없는 값" in event["judgment"]["reason"]
 
 
 def test_sensor_fault_without_fire_is_shown(send):
     event = send(value="", filename="normal.jpg").json()
     assert (event["status"], event["judgment"]["decision"]) == ("WAITING", "REVIEW")
+
+
+FIELDS = {"detector_id": "SD-1", "sensor_type": "smoke", "value": 900, "zone_id": "A동-3층", "measured_at": "2026-12-24T14:00:00+09:00"}
+
+
+@pytest.mark.parametrize("files, why", [
+    ({}, "사진 없음"), ({"image": ("a.jpg", b"")}, "사진 없음"), ({"image": ("a.jpg", b"not an image")}, "열 수 없는 사진"),
+    ({"image": ("a.jpg", photo() + b"0" * 10 * 1024 * 1024)}, "10MB를 넘음"),
+])
+@pytest.mark.parametrize("value", [900, 0, ""])
+def test_missing_photo_still_judges_sensor(client, tmp_path, files, why, value):
+    res = client.post("/api/events", data={**FIELDS, "value": value}, files=files)
+    assert res.status_code == 201
+    event, judgment = res.json(), res.json()["judgment"]
+    assert (event["status"], judgment["decision"], judgment["sensor_abnormal"]) == ("WAITING", "REVIEW", value == 900)
+    assert why in judgment["reason"] and judgment["image_score"] is None and judgment["boxes"] == []
+    assert event["image_url"] is None and code(client.get("/api/events/1/image")) == (404, "IMAGE_NOT_FOUND")
+    row = client.get("/api/events").json()[0]
+    assert row["image_fault"] and row["image_score"] is None
+    assert not list((tmp_path / "data" / "images").iterdir())
+
+
+def test_photo_is_shown_when_it_comes_later(client, send):
+    client.post("/api/events", data=FIELDS)
+    event = send(filename="normal.jpg").json()
+    assert event["id"] == 1 and event["detected_count"] == 2 and event["image_url"]
+    # 사진 없는 감지가 또 와도 있던 사진을 지우지 않는다
+    assert client.post("/api/events", data=FIELDS).json()["image_url"]
+
+
+@pytest.mark.parametrize("zone", [None, "", "   "])
+def test_missing_zone_is_alerted(client, send, zone):
+    event = send(zone_id=zone).json()
+    assert (event["zone_id"], event["zone_known"], event["status"]) == ("위치 모름 (SD-1)", False, "WAITING")
+    assert event["judgment"]["decision"] == "REPORT"
+    assert send(zone_id=zone).json()["detected_count"] == 2          # 같은 감지기면 묶고
+    assert send(zone_id=zone, detector_id="SD-2").json()["id"] == 3  # 다른 감지기면 다른 불일 수 있다
+    assert client.get("/api/stats").json()["zones"] == [
+        {"zone_id": "위치 모름", "alerts": 2, "detections": 3, "confirmed": 0, "dismissed": 0, "waiting": 2}]
+
+
+def test_unregistered_zone_is_marked(client, send):
+    assert send(zone_id=" A동-3층 ").json()["zone_known"]
+    event = send(zone_id="없는 구역").json()
+    assert event["zone_id"] == "없는 구역" and not event["zone_known"] and event["status"] == "WAITING"
+    assert [r["zone_known"] for r in client.get("/api/events").json()] == [False, True]
+
+
+def test_sample_zones_are_registered():
+    import csv
+    from app import config
+    with (config.SAMPLE_IMAGE_DIR.parent / "demo.csv").open(encoding="utf-8-sig") as f:
+        assert {r["zone_id"] for r in csv.DictReader(f)} - {""} <= set(config.ZONES)
 
 
 def test_same_fire_is_one_alert_and_one_receipt(client, send):

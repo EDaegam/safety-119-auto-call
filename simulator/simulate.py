@@ -32,16 +32,18 @@ def load_scenarios(path: Path) -> dict[str, list[dict]]:
     return scenarios
 
 
-def post_event(server: str, fields: dict, image: Path) -> dict:
+def post_event(server: str, fields: dict, image: Path | None) -> dict:
     """multipart/form-data로 POST /api/events 호출."""
     boundary = uuid.uuid4().hex
     body = b"".join(
         f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
         for name, value in fields.items())
-    mime = mimetypes.guess_type(image.name)[0] or "application/octet-stream"
-    safe_name = image.name.replace('"', "_")
-    body += (f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{safe_name}"\r\n'
-             f"Content-Type: {mime}\r\n\r\n").encode() + image.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+    if image:
+        mime = mimetypes.guess_type(image.name)[0] or "application/octet-stream"
+        safe_name = image.name.replace('"', "_")
+        body += (f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{safe_name}"\r\n'
+                 f"Content-Type: {mime}\r\n\r\n").encode() + image.read_bytes() + b"\r\n"
+    body += f"--{boundary}--\r\n".encode()
     request = urllib.request.Request(f"{server}/api/events", body,
                                      {"Content-Type": f"multipart/form-data; boundary={boundary}"})
     with urllib.request.urlopen(request, timeout=60) as response:
@@ -56,13 +58,13 @@ def run(server: str, name: str, rows: list[dict], delay: float, last_image: Path
     last_minute = float(rows[-1]["minute"])
     # 감지기 ID에 실행 시각을 붙여, 다시 실행해도 지난 시연의 화재 값이 이전 기록으로 섞이지 않게 한다
     tag = f"{end:%H%M%S}"
-    print(f"\n[{name}] {rows[-1]['zone_id']}")
+    print(f"\n[{name}] {rows[-1]['zone_id'] or '위치 없음'}")
     ok = True
     for i, row in enumerate(rows):
         if i:
             time.sleep(delay)
         is_last = i == len(rows) - 1
-        image = last_image if is_last and last_image else SAMPLE_DIR / "images" / row["image"]
+        image = last_image if is_last and last_image else row["image"] and SAMPLE_DIR / "images" / row["image"]
         measured = end - timedelta(minutes=last_minute - float(row["minute"]))
         event = post_event(server, {
             "detector_id": f"{row['detector_id']}-{tag}", "sensor_type": row["sensor_type"], "value": row["value"],
@@ -70,7 +72,7 @@ def run(server: str, name: str, rows: list[dict], delay: float, last_image: Path
         judgment = event["detection"]  # 기존 알림에 묶여도 방금 보낸 기록의 판정으로 확인한다
         label, unit = SENSORS[row["sensor_type"]]
         reading = f"{float(row['value']) / 10:g}{unit}" if row["value"] else "값 없음(고장)"
-        print(f"  {measured:%H:%M} {label} {reading}, 사진 {image.name}"
+        print(f"  {measured:%H:%M} {label} {reading}, {f'사진 {image.name}' if image else '사진 없음'}"
               f" → {DECISIONS[judgment['decision']]} (이벤트 {event['id']}"
               + (f", 기존 알림에 묶임, {event['detected_count']}번째 감지)" if judgment["merged"] else ")"))
         print(f"        {judgment['reason']}")
@@ -85,7 +87,7 @@ def main() -> int:
     scenarios = load_scenarios(SAMPLE_DIR / "demo.csv")
     parser = argparse.ArgumentParser(description="센서 기록과 사진을 백엔드로 보냅니다.")
     parser.add_argument("scenario", nargs="?", default="fire", choices=[*scenarios, "all"],
-                        help="fire: 화재(즉시 신고), camera: 카메라만 이상, sensor: 센서만 이상, normal: 정상, fault: 센서 고장, all: 모두 (기본 fire)")
+                        help="fire: 화재(즉시 신고), camera: 카메라만 이상, sensor: 센서만 이상, normal: 정상, fault: 센서 고장, nophoto: 사진 없음, nozone: 위치 모름, all: 모두 (기본 fire)")
     parser.add_argument("--server", default="http://127.0.0.1:8000", help="백엔드 주소")
     parser.add_argument("--delay", type=float, default=2, help="기록 사이에 기다릴 시간(초)")
     parser.add_argument("--image", type=Path, help="마지막 기록에 넣을 사진 (시나리오 사진 대신)")
