@@ -41,7 +41,13 @@
 | 모델 | 입력 | 출력 | 이상 기준 |
 | :--- | :--- | :--- | :--- |
 | 이미지 모델 (YOLO26n, `fire5_weld_ft10`) | CCTV 사진 | 박스별 확신도 | `image_score`: 박스 확신도 중 최댓값 |
-| 센서 모델 (XGBoost, `sensor_model_xgb.json`) | 센서 특성 6개 | 화재 확률과 SHAP | `sensor_score >= 0.5`이면 `sensor_abnormal: true` |
+| 센서 모델 (XGBoost, `sensor_model_xgb.json`) | 센서 특성 6개 | 화재 확률과 SHAP | `sensor_score >= 0.5`이거나 측정값이 기준값 이상이면 `sensor_abnormal: true` |
+
+### 센서 기준값 규칙
+
+연기 58.5% 이상이거나 온도 71.2°C 이상이면, 센서 모델이 정상이라고 해도 센서 이상으로 봅니다. 2~6월로 학습한 모델이 7~8월 테스트에서 놓친 경보 6건을 이 규칙은 모두 찾았습니다. 기준값은 2~6월 데이터로 정했고 `backend/app/config.py`의 `SENSOR_LIMIT`에 있습니다.
+
+모델은 정상인데 규칙 때문에 이상이 되면 `reason`에 `센서 이상 (확률 0.10, 기준값 58.5% 이상)`처럼 적습니다. 이때 `sensor_score`는 0.5 미만이어도 `sensor_abnormal`은 `true`입니다.
 
 ### 판정 (`decision`)
 
@@ -393,3 +399,4 @@
 | 12/24 | 센서 고장이면 거절하지 않고 사진만으로 판정(`fault`, `sensor_fault` 추가), 같은 구역의 알림을 하나로 묶기(`detected_count`, `last_received_at`, `merged_into`, `detection` 추가, `since`와 정렬은 `last_received_at` 기준) |
 | 12/24 | 오탐 처리에 원인(`cause`) 필수로 추가, 이벤트에 `dismiss_cause` 추가, 구역별 통계 `GET /api/stats` 추가 |
 | 12/28 | 사진이나 위치가 없어도 거절하지 않고 판정(`image_fault`, `zone_known` 추가, `image_url`과 `image_score`가 `null`일 수 있음), 나올 수 없는 센서 값(연기 0~100%, 온도 -30~150°C 밖)은 센서 고장으로 처리 |
+| 12/28 | 센서 기준값 규칙 추가: 연기 58.5%, 온도 71.2°C 이상이면 모델과 상관없이 `sensor_abnormal: true` |

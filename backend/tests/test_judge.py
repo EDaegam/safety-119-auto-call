@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from app.features import FEATURES, make_features
-from app.judge import decide, severity, truncate
+from app.judge import decide, over_limit, severity, truncate
 
 T = datetime(2025, 7, 17, 18, 0)
 
@@ -21,6 +21,19 @@ def test_decision_table(image, sensor, expected):
 def test_sensor_fault_always_needs_a_person(image):
     decision, abnormal, reason = decide(image, None)
     assert (decision, abnormal) == ("REVIEW", False) and "센서 고장" in reason
+
+
+@pytest.mark.parametrize("sensor_type, value, over", [
+    ("smoke", 58.4, False), ("smoke", 585 * 0.1, True), ("heat", 71.1, False), ("heat", 712 * 0.1, True)])
+def test_limit_boundary(sensor_type, value, over):
+    assert bool(over_limit(value, sensor_type)) is over
+
+
+def test_limit_catches_what_the_model_missed():
+    limit = over_limit(80, "smoke")
+    assert decide(0.9, 0.1, limit=limit)[:2] == ("REPORT", True)
+    assert decide(0.0, 0.1, limit=limit) == ("REVIEW", True, "이미지 확신도 0.00 (0.15 미만), 센서 이상 (확률 0.10, 기준값 58.5% 이상)")
+    assert "기준값" not in decide(0.9, 0.9, limit=limit)[2]  # 모델도 이상이라고 하면 이유는 그대로다
 
 
 def test_severity_order():
