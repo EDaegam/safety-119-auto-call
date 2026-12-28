@@ -25,7 +25,7 @@ def decide(image_score: float, sensor_score: float | None) -> tuple[str, bool, s
     else:
         level = f"{IMAGE_REVIEW} 미만"
     # 반올림하면 0.496이 "0.50 (0.5 미만)"처럼 보이므로 소수 셋째 자리에서 버린다
-    sensor = ("센서 고장 (측정값 없음)" if fault else
+    sensor = ("센서 고장 (쓸 수 있는 측정값 없음)" if fault else
               f"센서 {'이상' if abnormal else '정상'} (확률 {_cut(sensor_score)})")
     return decision, abnormal, f"이미지 확신도 {_cut(image_score)} ({level}), {sensor}"
 

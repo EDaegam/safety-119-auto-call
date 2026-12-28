@@ -59,13 +59,14 @@ def parse_time(text: str, field: str) -> datetime:
         raise ApiError(400, "INVALID_INPUT", f"{field}: 시간 형식이 아닙니다 (예: 2026-12-24T14:03:21+09:00)")
 
 
-def parse_value(text: str | None) -> float | None:
-    """숫자가 아니거나 비어 있으면 센서 고장으로 보고 None을 준다. 같이 온 사진은 판정해야 하므로 거절하지 않는다."""
+def parse_value(text: str | None, sensor_type: str) -> float | None:
+    """비어 있거나 숫자가 아니거나 나올 수 없는 값이면 센서 고장으로 보고 None을 준다. 같이 온 사진은 판정해야 하므로 거절하지 않는다."""
     try:
         value = float(text)
     except (TypeError, ValueError):
         return None
-    return value if math.isfinite(value) else None
+    low, high = config.SENSOR_RANGE[sensor_type]
+    return value if low <= value <= high else None  # NaN과 무한대도 여기서 걸러진다
 
 
 def now() -> datetime:
@@ -224,9 +225,9 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
         zone_id: Text,
         image: Annotated[UploadFile, File(description="jpg 또는 png")],
         value: Annotated[str | None, Form(
-            description="원래 측정값 (연기 90% → 900). 비어 있거나 숫자가 아니면 센서 고장으로 보고 사진만 판정")] = None,
+            description="원래 측정값 (연기 90% → 900). 비어 있거나 숫자가 아니거나 범위(연기 0~1000, 온도 -300~1500)를 벗어나면 센서 고장으로 보고 사진만 판정")] = None,
     ):
-        reading = parse_value(value)
+        reading = parse_value(value, sensor_type)
         measured = parse_time(measured_at, "measured_at")
         data, picture, ext = read_image(image)
         boxes = app.state.image_model.predict(picture, image.filename or "")
