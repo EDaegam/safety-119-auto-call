@@ -2,6 +2,9 @@
 from .config import IMAGE_REPORT, IMAGE_REVIEW, SENSOR_ABNORMAL, SENSOR_LIMIT
 
 
+VIDEO_ONLY = "동영상"   # 동영상으로 감지해서 센서가 없을 때 decide의 sensor_fault에 넣는 값
+
+
 def truncate(score: float) -> float:
     """소수 넷째 자리까지 버린다. 반올림하면 기준값을 넘지 않은 점수가 넘은 것처럼 보일 수 있다."""
     return int(score * 10000 + 1e-6) / 10000
@@ -40,7 +43,8 @@ def decide(image_score: float | None, sensor_score: float | None,
         level = f"{IMAGE_REVIEW} 미만"
     # 반올림하면 0.496이 "0.50 (0.5 미만)"처럼 보이므로 소수 셋째 자리에서 버린다
     image = f"카메라 이상 ({image_fault})" if image_score is None else f"이미지 확신도 {_cut(image_score)} ({level})"
-    sensor = (f"센서 고장 ({sensor_fault})" if sensor_score is None else
+    sensor = ("센서 없음 (동영상만 확인)" if sensor_score is None and sensor_fault == VIDEO_ONLY else
+              f"센서 고장 ({sensor_fault})" if sensor_score is None else
               f"센서 {'이상' if abnormal else '정상'} (확률 {_cut(sensor_score)}{', ' + limit if limit and not by_model else ''})")
     return decision, abnormal, f"{image}, {sensor}"
 
