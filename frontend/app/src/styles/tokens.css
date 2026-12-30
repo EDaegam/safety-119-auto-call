@@ -1,0 +1,6 @@
+:root{
+--ground:#1b1a18;--panel:#211f1d;--raised:#292725;--edge:#3d3a36;--edge-strong:#5a564f;
+--text:#faf8f3;--text-2:#cfcbc2;--text-3:#b5b1a7;
+--alarm:#e56343;--alarm-text:#f49a80;--watch:#e3b04e;--watch-text:#ecc782;--calm:#a9c4b8;
+--confirmed:#e0603f;--resolved:#2c9c82;--dismissed:#8f897c;--waiting:#c08a1e;
+}
