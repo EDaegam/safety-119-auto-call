@@ -19,6 +19,11 @@ export function Countdown() {
   return <span className="countdown">{s.ackAt == null ? '즉시 신고까지' : '재확인까지'} <em>{left}</em></span>
 }
 
+export function Left() {
+  const s = useStore()
+  return <em>{useClock(() => span(timeLeft(s)))}</em>
+}
+
 export function Drain() {
   const s = useStore()
   const width = useClock(() => (timeLeft(s) / (s.ackAt == null ? ACK_LIMIT : resultWait(s)) * 100).toFixed(1))

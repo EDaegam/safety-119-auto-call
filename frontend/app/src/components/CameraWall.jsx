@@ -23,6 +23,7 @@ function Camera({ i, size = '' }) {
       <span className="label">{loc(i)}</span>
       <time>{on ? shotTime(s, i) : time}</time>
       {on && <span className="flag">{riskOf(s, i)}{size && <Elapsed i={i} />}</span>}
+      {size === 'big' && s.done[i] && <span className="flag ended">{s.done[i].state}</span>}
     </button>
   )
 }
@@ -44,20 +45,13 @@ export default function CameraWall() {
     return <div className="wall" style={{ '--cols': cols }}>{ids.map(i => <Camera key={i} i={i} />)}</div>
   }
 
-  const calm = ids.filter(i => !pending(s, i)), mid = hot.slice(1), cols = calm.length < 2 ? 1 : 2
-  const side = calm.slice(0, mid.length ? 4 : 6), under = calm.slice(side.length)
-  const rest = calm.length === 1 && !mid.length ? 1 : (cols - side.length % cols) % cols
+  const keep = s.done[s.current] && ids.includes(s.current) && levelOf(s, hot[0]) !== 'urgent'
+  const first = keep ? s.current : hot[0]
+  const others = [...hot, ...ids.filter(i => !pending(s, i))].filter(i => i !== first)
   return (
-    <div className="wall risk">
-      <Camera i={hot[0]} size="big" />
-      <div className="riskSide"><div>
-        {mid.length > 0 && <div className="mid">{mid.map(i => <Camera key={i} i={i} size="second" />)}</div>}
-        {calm.length > 0 && <div className="calm" style={{ '--c': cols }}>
-          {side.map(i => <Camera key={i} i={i} />)}
-          {rest > 0 && <span className="calmSum" style={{ gridColumn: 'span ' + rest }}>나머지 {calm.length}대</span>}
-        </div>}
-      </div></div>
-      {under.length > 0 && <div className="calm under">{under.map(i => <Camera key={i} i={i} />)}</div>}
+    <div className={'wall risk' + (ids.length === 2 ? ' duo' : '')}>
+      <Camera key={first} i={first} size="big" />
+      {others.map(i => <Camera key={i} i={i} size={pending(s, i) ? 'second' : ''} />)}
     </div>
   )
 }

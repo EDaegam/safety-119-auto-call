@@ -45,3 +45,10 @@ test('다시 시작한 뒤에도 지난 화재 기록은 감지된 상태로 보
   expect(store.seen(store.getState(), 0)).toBe(true)
   expect(store.shotTime(store.getState(), 0)).toBe('13:04:12')
 })
+test('불꽃 알림도 사유를 적으면 오탐으로 닫힌다', () => {
+  pass(11)
+  expect(store.finish(0, false)).toBe(false)
+  store.setDraft(0, '용접 불꽃')
+  store.finish(0, false)
+  expect(store.getState().done[0]).toMatchObject({ state: '오탐 종결', note: '용접 불꽃', no: '' })
+})

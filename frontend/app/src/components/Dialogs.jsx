@@ -38,7 +38,7 @@ function Preferences() {
 }
 
 const CHOICES = [
-  { value: 'risk', name: '위험한 곳 크게', text: '위험도가 높은 순서로 화면이 커집니다.', grid: 'grow', cells: ['r1', 'r2', 'n', 'n', 'n', 'n'] },
+  { value: 'risk', name: '위험한 곳 크게', text: '가장 위험한 곳을 크게 보여줍니다.', grid: 'grow', cells: ['r1', 'r2', 'n', 'n', 'n', 'n'] },
   { value: 'same', name: '같은 크기 유지', text: '자리는 그대로 두고 테두리로만 알립니다.', grid: 'same', cells: ['r1', '', '', '', 'r2', ''] },
 ]
 function Mini({ kind = '', cells, name }) {

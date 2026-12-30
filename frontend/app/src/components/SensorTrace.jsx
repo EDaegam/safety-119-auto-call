@@ -24,15 +24,6 @@ function useLoop(playing, draw) {
   }, [playing])
 }
 
-export function Slope() {
-  const beam = useRef(null)
-  useLoop(usePlaying(), (k, f) => {
-    beam.current.style.transform = `translate(${6 + 88 * f}%,0)`
-    beam.current.style.opacity = Math.min(1, (1 - k) * 10, k * 14)
-  })
-  return <span className="slope" aria-hidden="true"><i ref={beam} /></span>
-}
-
 export default function SensorTrace({ fire }) {
   const { from, to, unit, fromTime, toTime, change } = sensorPair(fire)
   const cursor = useRef(null), value = useRef(null)

@@ -1,9 +1,9 @@
 import { useRef } from 'react'
-import { FIRE, HEAT, PICS, clock, loc, receiptType } from '../data'
+import { FIRE, HEAT, PICS, clock, loc, receiptType, sensorPair } from '../data'
 import { acknowledge, anyPending, cams, closePanel, escalateAt, escalateWhy, extinguish, finish, firstVerdict, levelOf, openCase, openPlan, pending, pickedLog, recordOf, riskOf, seen, set, setDraft, shotTime, useStore } from '../store'
 import { Picture } from './CameraWall'
 import CopyButton from './CopyButton'
-import { Countdown, Drain, Elapsed, Took } from './Elapsed'
+import { Drain, Elapsed, Left, Took } from './Elapsed'
 import Icon from './Icon'
 import SensorTrace from './SensorTrace'
 
@@ -29,13 +29,14 @@ export default function CaseDetail() {
         <span className="when"><time>감지　{shotTime(s, i)}</time>{waiting ? <Elapsed i={i} /> : <Took i={i} />}</span>
       </div>
       <h1>{loc(i)}</h1>
+      {waiting && <Todo key={'todo' + i} i={i} />}
       <div className="evidence" onClick={() => set({ dialog: 'large' })}>{fire ? <div className="crop" style={{ backgroundImage: `url(${PICS[FIRE]})` }} /> : <Picture i={i} />}</div>
       {fire
         ? <><div className="proof"><span>불꽃 감지</span><strong>불일 가능성 88%</strong></div><div className="subline"><p className="sub">오른쪽 기둥 옆 쓰레기통</p>{zoom}</div></>
         : <div className="proof">불꽃·연기 미검출{zoom}</div>}
-      {fire && <Stage r={r} />}
+      {fire && r && <Stage r={r} />}
       {fire || heat ? <Reading key={'sensor' + i} fire={fire} /> : <div className="sensor">{i === HEAT ? '온도 센서' : '연기 감지기'} 정상</div>}
-      {r ? <Record r={r} i={i} /> : waiting && <Actions key={'action' + i} i={i} nextButton={nextButton} />}
+      {r ? <Record r={r} i={i} /> : waiting && <Memo key={'memo' + i} i={i} nextButton={nextButton} />}
       {!waiting && (s.view === 'live' && !anyPending(s)
         ? <div className="recordActions"><button className="nextBtn" onClick={closePanel}>CCTV 전체 보기</button></div>
         : (!r || nextButton) && <div className="recordActions">{!r && <span>정상 기록</span>}{nextButton}</div>)}
@@ -43,34 +44,49 @@ export default function CaseDetail() {
   )
 }
 
-function Stage({ r }) {
-  const s = useStore()
-  if (r) return <div className="stage done"><b>작은 불</b><span>{r.esc ? r.escWhy + ' → 즉시 신고' : r.no ? '진화 전 119 접수' : '초기 진화'}{r.ack != null && ' · 확인 ' + clock(r.ack)}</span></div>
+function Todo({ i }) {
+  const s = useStore(), fire = i === FIRE
+  const report = first => <button className={first ? 'first' : ''} onClick={() => finish(i, true)}>119 모의 접수</button>
+  if (!fire) return <div className="todo"><div className="todoTop"><b>현장 확인 필요</b><span>119 미접수</span></div>{report(true)}</div>
   if (s.escalated) return (
-    <div className="stage hot"><b>작은 불 · {escalateWhy(s)}</b><span>즉시 신고로 올라감 {clock(escalateAt(s))}</span>
-      {s.sound && !s.hushed && <button className="hush" onClick={() => set({ hushed: true })}>경보음 끄기</button>}</div>
+    <div className="todo hot">
+      <div className="todoTop"><b className="big">119 미접수</b><span>{escalateWhy(s)} · {clock(escalateAt(s))}</span></div>
+      {report(true)}
+      {s.sound && !s.hushed && <button onClick={() => set({ hushed: true })}>경보음 끄기</button>}
+    </div>
   )
+  const acked = s.ackAt != null
   return (
-    <div className={'stage' + (s.ackAt == null ? '' : ' acked')}>
-      <div className="stageTop"><b>작은 불 · {s.ackAt == null ? '미확인' : '조치 중'}</b><span>{s.ackAt == null ? '1분 안에 확인' : '확인 ' + clock(s.ackAt)}</span><Countdown /></div>
+    <div className={'todo' + (acked ? ' acked' : '')}>
+      <div className="todoTop"><b>{acked ? '재확인까지' : '즉시 신고까지'}</b><Left /></div>
       <Drain />
+      <button className="first" onClick={acked ? extinguish : acknowledge}>{acked ? '진화 완료' : '확인 · 조치하러 감'}</button>
+      {report(false)}
     </div>
   )
 }
 
+function Stage({ r }) {
+  const how = r.esc ? r.escWhy + ' → 즉시 신고' : r.no ? '진화 전 119 접수' : r.state
+  return <div className="stage done"><b>작은 불</b><span>{how}{r.ack != null && ' · 확인 ' + clock(r.ack)}</span></div>
+}
+
 function Reading({ fire }) {
-  const name = fire ? '연기 값' : '온도'
+  const name = fire ? '연기 값' : '온도', { from, to, unit, change } = sensorPair(fire)
   const reasons = fire ? [['연기 상승폭', 92], ['현재 연기 값', 74], ['최근 최고 연기 값', 52]] : [['온도 상승폭', 70], ['현재 온도', 58], ['최근 최고 온도', 30]]
   return (
-    <div className="sensor">
-      <div className="flex"><h3>{name} 변화</h3><span>센서 판정　화재</span></div>
+    <details className="sensor">
+      <summary>
+        <span className="rise"><span>{name} 급상승</span><b>{from} → {to}{unit}</b><small>{change}</small></span>
+        <span className="shap">센서 변화<Icon name="down" /></span>
+      </summary>
       <SensorTrace fire={fire} />
-      <details>
-        <summary><span>주요 원인　{name} 급상승</span><span className="shap">자세히<Icon name="down" /></span></summary>
-        <p>위험하다고 본 이유 · 영향이 큰 순서 · 예시</p>
+      <details className="reasons">
+        <summary><span>위험하다고 본 이유</span><Icon name="down" /></summary>
+        <p>영향이 큰 순서 · 예시</p>
         {reasons.map(([label, width]) => <div className="metric" key={label}>{label}<i><b style={{ width: width + '%' }} /></i></div>)}
       </details>
-    </div>
+    </details>
   )
 }
 
@@ -89,23 +105,16 @@ function Record({ r, i }) {
   )
 }
 
-function Actions({ i, nextButton }) {
+function Memo({ i, nextButton }) {
   const s = useStore(), memo = useRef(null)
-  const early = i === FIRE && !s.escalated
-  const report = <button className={early ? '' : 'primary'} onClick={() => finish(i, true)}>119 모의 접수</button>
   return <>
     <label>현장 확인 메모
-      <textarea id="memo" ref={memo} rows="2" value={s.drafts[i] || ''} onChange={e => setDraft(i, e.target.value)}
-        placeholder={i === HEAT ? '확인 내용 또는 오탐 사유' : early && s.ackAt != null ? '진화 내용 입력 (선택)' : '조치 내용 입력 (선택)'} />
+      <textarea id="memo" ref={memo} rows="2" value={s.drafts[i] || ''} onChange={e => setDraft(i, e.target.value)} placeholder="조치 내용 또는 오탐 사유" />
     </label>
     <output id="error">{s.error}</output>
     <div className="action">
       {nextButton}
-      {i === HEAT && <button onClick={() => finish(i, false) || memo.current.focus()}>오탐 종결</button>}
-      {report}
-      {early && (s.ackAt == null
-        ? <button className="primary" onClick={acknowledge}>확인 · 조치하러 감</button>
-        : <button className="primary" onClick={extinguish}>진화 완료</button>)}
+      <button onClick={() => finish(i, false) || memo.current.focus()}>오탐 종결</button>
     </div>
   </>
 }
