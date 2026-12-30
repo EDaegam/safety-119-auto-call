@@ -7,7 +7,7 @@ from conftest import photo
 from fastapi.testclient import TestClient
 
 from app.features import FEATURES
-from app.main import create_app
+from app.main import create_app, now
 
 OPERATOR = {"operator": "관리자1"}
 
@@ -53,7 +53,7 @@ def test_full_flow(client, send):
     res = client.post(f"/api/events/{event['id']}/confirm", json={**OPERATOR, "memo": "불꽃 확인"})
     assert res.status_code == 201
     receipt = res.json()["receipt_no"]
-    assert receipt.startswith("119-") and receipt.endswith("-0001")
+    assert receipt.startswith("E-") and receipt.endswith("-0001")
 
     report = client.get(f"/api/reports/{receipt}").json()
     assert report["event_id"] == event["id"]
@@ -250,6 +250,20 @@ def test_sample_zones_are_registered():
         assert {r["zone_id"] for r in csv.DictReader(f)} - {""} <= set(config.ZONES)
 
 
+def test_receipt_tells_report_from_review(client, send):
+    send(zone_id="1층")
+    send(zone_id="2층", value=0, detector_id="SD-2")
+    with client.app.state.db.connect(write=True) as conn:   # 119로 시작하던 때 접수한 번호
+        conn.execute("INSERT INTO reports VALUES (?, 1, 'RECEIVED', '')", (f"119-{now():%Y%m%d}-0001",))
+        conn.execute("UPDATE events SET status = 'CONFIRMED' WHERE id = 1")
+    send(zone_id="3층", detector_id="SD-3")
+    review = client.post("/api/events/2/confirm", json=OPERATOR).json()["receipt_no"]
+    report = client.post("/api/events/3/confirm", json=OPERATOR).json()["receipt_no"]
+    # 예전 번호, C, E가 하루 안에서 번호를 이어서 쓴다
+    assert (review, report) == (f"C-{now():%Y%m%d}-0002", f"E-{now():%Y%m%d}-0003")
+    assert client.get(f"/api/reports/{review}").json()["event_id"] == 2
+
+
 def test_same_fire_is_one_alert_and_one_receipt(client, send):
     results = [send().json() for _ in range(5)]
     assert {r["id"] for r in results} == {1}
@@ -276,6 +290,7 @@ def test_review_is_escalated_to_report(client, send):
     third = send(value=0).json()
     assert third["judgment"]["decision"] == "REPORT" and third["detection"]["decision"] == "REVIEW"
     receipt = client.post("/api/events/1/confirm", json=OPERATOR).json()["receipt_no"]
+    assert receipt.startswith("E-")   # 접수를 누른 순간의 판정을 따른다
     history = client.get(f"/api/reports/{receipt}").json()["history"]
     assert [h["action"] for h in history] == ["DETECTED", "ESCALATED", "CONFIRMED", "RECEIVED"]
 
