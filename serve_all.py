@@ -16,17 +16,11 @@ import video_judge  # noqa: E402
 from starlette.concurrency import run_in_threadpool  # noqa: E402
 from starlette.responses import JSONResponse, RedirectResponse, Response  # noqa: E402
 
-DEFAULT = "srvUrl=\u0027http://\u0027+(location.protocol===\u0027http:\u0027?location.hostname:\u0027localhost\u0027)+\u0027:8000\u0027"
+# 화면이 같은 주소의 백엔드를 부르게 서버 주소를 채워 넣는다
+META = '<meta name="server-url" content="">'
 html = (ROOT / "frontend/mockup/index.html").read_text(encoding="utf-8-sig")
-assert html.count(DEFAULT) == 1, "목업의 기본 서버 주소 줄이 바뀌었습니다"
-MOCKUP = html.replace(DEFAULT, "srvUrl=location.origin+\u0027/server\u0027")
-# 다른 목업의 실시간 판정 칸 안에서 열리면 목업이 겹치지 않게 시연 화면으로 보낸다
-MOCKUP = MOCKUP.replace("<style>", "<script>if(top!==self)location.replace('/server/?v='+Date.now())</script><style>", 1)
-
-# 브라우저가 옛 시연 화면을 저장해 두고 쓰지 않게 매번 새 주소로 부른다
-FRAME = "$('srvFrame').src=url+'/'"
-assert MOCKUP.count(FRAME) == 1, "목업의 실시간 판정 연결 줄이 바뀌었습니다"
-MOCKUP = MOCKUP.replace(FRAME, FRAME + "+'?v='+Date.now()")
+assert html.count(META) == 1, "관제 화면의 서버 주소 자리가 바뀌었습니다"
+MOCKUP = html.replace(META, META.replace('content=""', 'content="/server"'))
 
 PAGE = MOCKUP.encode("utf-8")
 PAGE_GZ = gzip.compress(PAGE, 6, mtime=0)
