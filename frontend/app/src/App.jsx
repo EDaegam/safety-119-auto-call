@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import { getState, isWide, set, showTab, tick, useStore } from './store'
 import { connect } from './server'
 import { useAlarmSound } from './hooks'
@@ -18,7 +18,7 @@ export default function App() {
   useAlarmSound()
   useEffect(() => { const t = setInterval(tick, 200); return () => clearInterval(t) }, [])
   useEffect(() => { if (needsServer && s.server === 'idle') connect() }, [needsServer, s.server])
-  useEffect(() => { document.body.classList.toggle('wide', wide) }, [wide])
+  useLayoutEffect(() => { document.body.classList.toggle('wide', wide) }, [wide])
   useEffect(() => { document.documentElement.classList.toggle('running', playing) }, [playing])
   useEffect(() => {
     const onKey = e => {

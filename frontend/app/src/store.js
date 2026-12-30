@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { ACK_LIMIT, ALERTS, FIRE, HEAT, START_TIME, TIMES, clock, loc, nextReceipt, placeCams, toSec } from './data'
 
 const read = key => { try { return localStorage.getItem(key) } catch { return null } }
@@ -13,7 +14,7 @@ let state = {
   filter: -1, current: FIRE, solo: false, plan: false, panel: false, back: null,
   done: readJson('119.training.v5', {}), log: Array.isArray(saved) ? saved : [], picked: null,
   arrived: [], ackAt: null, escalated: false, fastAck: false, hushed: false,
-  drafts: {}, error: '', notice: '', toast: null, morph: 0,
+  drafts: {}, error: '', notice: '', toast: null,
   layout: layout === 'risk' || layout === 'same' ? layout : null,
   sound: read('119.sound') !== 'off',
   playTrace: read('119.trace.enabled') !== 'off',
@@ -71,7 +72,7 @@ function saveRecords() {
 }
 function close(i, record) {
   const r = { ts: Date.now(), at: new Date().toLocaleString('ko-KR'), took: Math.round(demoNow() - toSec(TIMES[i])), ack: null, esc: false, escWhy: '', no: '', ...record }
-  set({ done: { ...state.done, [i]: r }, log: addLog(state.log, i, r), picked: r.ts, error: '', morph: state.morph + 1 })
+  set({ done: { ...state.done, [i]: r }, log: addLog(state.log, i, r), picked: r.ts, error: '' })
   saveRecords()
 }
 
@@ -124,7 +125,7 @@ export function choosePlanPlace(k) {
   const ids = [k * 2, k * 2 + 1]
   set({ filter: state.filter >= 0 ? k : -1, current: ids.find(i => pending(state, i)) ?? k * 2 })
 }
-export function closePanel() { set({ panel: false, solo: false, plan: false, morph: state.morph + 1 }); scrollTo(0, 0) }
+export function closePanel() { set({ panel: false, solo: false, plan: false }); scrollTo(0, 0) }
 export const setDraft = (i, text) => set({ drafts: { ...state.drafts, [i]: text } })
 
 export function acknowledge() {
@@ -155,7 +156,7 @@ export function restart() {
   ALERTS.forEach(i => delete done[i])
   set({
     done, arrived: [], ackAt: null, escalated: false, hushed: false, drafts: {}, error: '', back: null, dialog: null,
-    view: 'live', filter: -1, panel: false, solo: false, plan: false, current: FIRE, picked: null, morph: state.morph + 1,
+    view: 'live', filter: -1, panel: false, solo: false, plan: false, current: FIRE, picked: null,
   })
   saveRecords()
   scrollTo(0, 0)
@@ -171,18 +172,27 @@ export function tick() {
   lastTick = now
   if (!ALERTS.every(i => seen(state, i))) {
     if (state.dialog === 'setup' || state.view !== 'live' || document.hidden) openedAt += passed
-    else for (const i of ALERTS) if (!seen(state, i) && demoNow() >= toSec(TIMES[i])) arrive(i)
+    else if (due().length) fade(() => due().forEach(arrive))
   }
   const late = demoNow() >= escalateAt(state)
   if (late === state.escalated) return
   set({ escalated: late })
   if (late && pending(state, FIRE)) toast(`${loc(FIRE)} · ${escalateWhy(state)} → 즉시 신고`)
 }
+const due = () => ALERTS.filter(i => !seen(state, i) && demoNow() >= toSec(TIMES[i]))
+let fading = false
+function fade(change) {
+  if (fading) return
+  if (!document.startViewTransition || matchMedia('(prefers-reduced-motion:reduce)').matches) return change()
+  fading = true
+  const done = () => { fading = false }
+  document.startViewTransition(() => flushSync(change)).finished.then(done, done)
+}
 function arrive(i) {
   const busy = document.activeElement?.id === 'memo' || (pending(state, state.current) && !!state.drafts[state.current])
   set({
     panel: true, solo: isWide(state) ? false : state.solo, arrived: [...state.arrived, i],
-    current: !busy && cams(state).includes(i) ? i : state.current, morph: state.morph + 1,
+    current: !busy && cams(state).includes(i) ? i : state.current,
   })
 }
 

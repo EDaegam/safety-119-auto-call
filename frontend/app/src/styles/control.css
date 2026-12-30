@@ -535,3 +535,4 @@ header{z-index:30}#find{position:relative;flex:0 1 270px;min-width:190px;margin-
 @media(max-width:1239px){#find{flex:none;min-width:0;width:38px;margin-left:calc(-1*clamp(18px,3vw,36px));position:static}#findBtn{position:static;width:38px;pointer-events:auto;color:#faf8f3}#findQ{display:none}#find.on #findQ{display:block;position:absolute;left:var(--pad);top:calc(100% + 8px);width:calc(100% - 2*var(--pad));height:44px;z-index:1}#findOut{left:var(--pad);top:calc(100% + 60px);width:calc(100% - 2*var(--pad));max-height:calc(100dvh - var(--head) - 74px)}}
 @media(max-width:740px){#find{margin-left:auto}#find+.utility{margin-left:0}}
 .zinfo .countdown{display:block;white-space:nowrap}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.4s}

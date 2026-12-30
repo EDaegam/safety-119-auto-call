@@ -1,7 +1,6 @@
-import { useLayoutEffect, useRef } from 'react'
 import { CALM_PIC, FIRE, PICS, clock, loc } from '../data'
 import { cams, demoNow, isWide, levelOf, openCase, pending, rank, riskOf, seen, shotTime, useStore } from '../store'
-import { useClock, useReducedMotion, useViewport } from '../hooks'
+import { useClock, useViewport } from '../hooks'
 import { Elapsed } from './Elapsed'
 
 export function Picture({ i }) {
@@ -35,22 +34,21 @@ function wideColumns(count, [width, height]) {
 }
 
 export default function CameraWall() {
-  const s = useStore(), view = useViewport(), ref = useRef(null)
-  useGrow(ref, s.morph)
+  const s = useStore(), view = useViewport()
   const ids = cams(s).sort((a, b) => a - b)
   const hot = ids.filter(i => pending(s, i)).sort((a, b) => rank(s, b) - rank(s, a) || a - b)
 
-  if (s.solo) return <div className="wall solo" ref={ref}><Camera i={s.current} /></div>
+  if (s.solo) return <div className="wall solo"><Camera i={s.current} /></div>
   if (s.layout === 'same' || !hot.length) {
     const cols = isWide(s) ? wideColumns(ids.length, view) : Math.ceil(Math.sqrt(ids.length))
-    return <div className="wall" ref={ref} style={{ '--cols': cols }}>{ids.map(i => <Camera key={i} i={i} />)}</div>
+    return <div className="wall" style={{ '--cols': cols }}>{ids.map(i => <Camera key={i} i={i} />)}</div>
   }
 
   const calm = ids.filter(i => !pending(s, i)), mid = hot.slice(1), cols = calm.length < 2 ? 1 : 2
   const side = calm.slice(0, mid.length ? 4 : 6), under = calm.slice(side.length)
   const rest = calm.length === 1 && !mid.length ? 1 : (cols - side.length % cols) % cols
   return (
-    <div className="wall risk" ref={ref}>
+    <div className="wall risk">
       <Camera i={hot[0]} size="big" />
       <div className="riskSide"><div>
         {mid.length > 0 && <div className="mid">{mid.map(i => <Camera key={i} i={i} size="second" />)}</div>}
@@ -62,23 +60,4 @@ export default function CameraWall() {
       {under.length > 0 && <div className="calm under">{under.map(i => <Camera key={i} i={i} />)}</div>}
     </div>
   )
-}
-
-function useGrow(ref, morph) {
-  const before = useRef(new Map()), last = useRef(morph), reduced = useReducedMotion()
-  useLayoutEffect(() => {
-    const cameras = [...ref.current.querySelectorAll('.cam')]
-    const now = new Map(cameras.map(e => [e.id, e.getBoundingClientRect()]))
-    if (last.current !== morph && !reduced) for (const e of cameras) {
-      const a = before.current.get(e.id), b = now.get(e.id)
-      if (!a || !b.width || (Math.abs(a.width - b.width) < 3 && Math.abs(a.left - b.left) < 3 && Math.abs(a.top - b.top) < 3)) continue
-      if (e.classList.contains('big')) e.style.zIndex = 3
-      e.animate([
-        { transformOrigin: '0 0', transform: `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width},${a.height / b.height})` },
-        { transformOrigin: '0 0', transform: 'none' },
-      ], { duration: 800, easing: 'cubic-bezier(.22,.8,.24,1)' })
-    }
-    last.current = morph
-    before.current = now
-  })
 }
