@@ -114,8 +114,8 @@ def test_stats(client, send):
     send(zone_id="사무실", value=0, filename="normal.jpg")  # 정상은 세지 않는다
     stats = client.get("/api/stats").json()
     assert stats["zones"] == [
-        {"zone_id": "용접장", "alerts": 3, "detections": 3, "confirmed": 0, "dismissed": 3, "waiting": 0},
-        {"zone_id": "창고", "alerts": 2, "detections": 3, "confirmed": 1, "dismissed": 0, "waiting": 1}]
+        {"zone_id": "용접장", "alerts": 3, "detections": 3, "confirmed": 0, "dismissed": 3, "resolved": 0, "waiting": 0},
+        {"zone_id": "창고", "alerts": 2, "detections": 3, "confirmed": 1, "dismissed": 0, "resolved": 0, "waiting": 1}]
     assert stats["causes"] == [{"cause": "WELDING", "count": 2, "label": "용접"}, {"cause": "LIGHT", "count": 1, "label": "조명·노을"}]
 
 
@@ -233,7 +233,7 @@ def test_missing_zone_is_alerted(client, send, zone):
     assert send(zone_id=zone).json()["detected_count"] == 2          # 같은 감지기면 묶고
     assert send(zone_id=zone, detector_id="SD-2").json()["id"] == 3  # 다른 감지기면 다른 불일 수 있다
     assert client.get("/api/stats").json()["zones"] == [
-        {"zone_id": "위치 모름", "alerts": 2, "detections": 3, "confirmed": 0, "dismissed": 0, "waiting": 2}]
+        {"zone_id": "위치 모름", "alerts": 2, "detections": 3, "confirmed": 0, "dismissed": 0, "resolved": 0, "waiting": 2}]
 
 
 def test_unregistered_zone_is_marked(client, send):
@@ -404,3 +404,129 @@ def test_xgboost_file_is_used(tmp_path):
     assert judgment["decision"] == "REVIEW" and judgment["sensor_abnormal"]
     assert {s["feature"] for s in judgment["shap"]} == set(FEATURES)
     assert judgment["shap"][0]["feature"] == "val"
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """시계를 원하는 만큼 앞으로 돌린다."""
+    from datetime import timedelta
+    from app import main
+    start, moved = now(), {"s": 0}
+    monkeypatch.setattr(main, "now", lambda: start + timedelta(seconds=moved["s"]))
+    return lambda seconds: moved.update(s=moved["s"] + seconds)
+
+
+def overdue(client):
+    from app.main import raise_overdue
+    with client.app.state.db.connect(write=True) as conn:
+        raise_overdue(conn)
+
+
+def test_unconfirmed_review_becomes_report_after_a_minute(client, send, clock):
+    assert send(value=0).json()["due_in"] == 60
+    clock(59)
+    overdue(client)
+    event = client.get("/api/events/1").json()
+    assert (event["judgment"]["decision"], event["due_in"]) == ("REVIEW", 1)
+    clock(1)
+    overdue(client)
+    overdue(client)
+    event = client.get("/api/events/1").json()
+    assert (event["judgment"]["decision"], event["overdue_reason"], event["due_in"]) == ("REPORT", "1분 동안 확인 없음", None)
+    assert [h["action"] for h in event["history"]] == ["DETECTED", "OVERDUE"]
+    assert client.get("/api/events").json()[0]["decision"] == "REPORT"
+    assert client.post("/api/events/1/confirm", json=OPERATOR).json()["receipt_no"].startswith("E-")
+
+
+def test_server_watches_time_by_itself(client, send, clock):
+    import time
+    send(value=0)
+    clock(60)
+    end = time.time() + 5
+    while time.time() < end and client.get("/api/events").json()[0]["decision"] != "REPORT":
+        time.sleep(0.1)
+    assert client.get("/api/events").json()[0]["decision"] == "REPORT"
+
+
+def test_acked_review_waits_ten_minutes_for_result(client, send, clock):
+    send(value=0)
+    clock(30)
+    assert client.post("/api/events/1/ack", json=OPERATOR).json()["due_in"] == 600
+    assert code(client.post("/api/events/1/ack", json=OPERATOR)) == (409, "ALREADY_HANDLED")
+    clock(599)
+    overdue(client)
+    send(value=0)   # 조치 중에 또 감지돼도 시간이 처음부터 다시 가지 않는다
+    assert client.get("/api/events/1").json()["due_in"] == 1
+    clock(1)
+    overdue(client)
+    event = client.get("/api/events/1").json()
+    assert (event["judgment"]["decision"], event["overdue_reason"]) == ("REPORT", "조치하러 간 뒤 10분 동안 결과 없음")
+    assert client.post("/api/events/1/resolve", json={**OPERATOR, "memo": "소화기"}).json()["status"] == "RESOLVED"
+
+
+def test_resolved_review_is_closed_without_receipt(client, send, clock):
+    send(value=0)
+    client.post("/api/events/1/ack", json=OPERATOR)
+    event = client.post("/api/events/1/resolve", json=OPERATOR).json()
+    assert (event["status"], event["receipt_no"], event["due_in"]) == ("RESOLVED", None, None)
+    clock(3600)
+    overdue(client)
+    assert client.get("/api/events/1").json()["judgment"]["decision"] == "REVIEW"
+    assert code(client.post("/api/events/1/confirm", json=OPERATOR)) == (409, "ALREADY_HANDLED")
+    assert client.get("/api/stats").json()["zones"][0]["resolved"] == 1
+
+
+def test_fault_without_danger_is_not_reported(client, send, clock):
+    first = send(value="", filename="normal.jpg").json()
+    assert first["judgment"]["decision"] == "REVIEW" and first["due_in"] is None
+    clock(3600)
+    overdue(client)
+    assert client.get("/api/events/1").json()["judgment"]["decision"] == "REVIEW"
+    assert send(value="").json()["due_in"] == 60   # 불이 잡힌 때부터 1분
+
+
+def test_report_cannot_be_acked(client, send):
+    send()
+    assert code(client.post("/api/events/1/ack", json=OPERATOR)) == (409, "ALREADY_HANDLED")
+    assert code(client.post("/api/events/9/ack", json=OPERATOR)) == (404, "EVENT_NOT_FOUND")
+
+
+def test_video_alert_uses_the_same_rules(client, send, clock):
+    boxes = [{"label": "fire", "class_id": 1, "confidence": 0.64, "x": 1, "y": 1, "w": 9, "h": 9}]
+    event = client.app.state.save_video_alert(photo(), boxes, "A동-1층")
+    assert (event["source"], event["judgment"]["decision"], event["due_in"]) == ("VIDEO", "REVIEW", 60)
+    assert event["judgment"]["reason"] == "이미지 확신도 0.64 (0.5 이상), 센서 없음 (동영상만 확인)"
+    assert client.get("/api/events/1/image").content == photo()
+    assert client.app.state.save_video_alert(photo(), boxes, "A동-1층")["detection"]["merged"]
+    assert send(zone_id="A동-1층").json()["judgment"]["decision"] == "REPORT"   # 센서까지 위험하면 바로 올라간다
+    assert client.get("/api/events").json()[0]["detected_count"] == 3
+
+
+def test_version_2_database_keeps_records_and_numbers(tmp_path):
+    from app.db import Database
+    path = tmp_path / "app.db"
+    Database(path)
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+        DROP TABLE events;
+        CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, reading_id INTEGER NOT NULL REFERENCES sensor_readings (id),
+            zone_id TEXT NOT NULL, image_file TEXT NOT NULL, received_at TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('WAITING', 'CONFIRMED', 'DISMISSED', 'NORMAL', 'MERGED')),
+            merged_into INTEGER REFERENCES events (id), shown_id INTEGER REFERENCES events (id),
+            last_received_at TEXT NOT NULL, detected_count INTEGER NOT NULL DEFAULT 1, dismiss_cause TEXT);
+        INSERT INTO sensor_readings VALUES (1, 'SD-1', 'smoke', 0, '');
+        INSERT INTO events VALUES (1, 1, 'A', 'no-photo', '', 'WAITING', NULL, NULL, '', 4, NULL);
+        INSERT INTO events VALUES (40, 1, 'A', 'no-photo', '', 'NORMAL', NULL, NULL, '', 1, NULL);
+        INSERT INTO reports VALUES ('119-1', 1, 'RECEIVED', '');
+        DELETE FROM events WHERE id = 40;
+        PRAGMA user_version = 2;""")
+    conn.close()
+    for _ in range(2):
+        db = Database(path)
+    with db.connect(write=True) as conn:
+        assert tuple(conn.execute("SELECT id, detected_count, danger_at FROM events").fetchone()) == (1, 4, None)
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        new = conn.execute("INSERT INTO events (reading_id, zone_id, image_file, received_at, last_received_at, status) "
+                           "VALUES (1, 'A', '', '', '', 'RESOLVED')").lastrowid
+        assert new == 41
+        assert conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'old%'").fetchone()[0] == 0

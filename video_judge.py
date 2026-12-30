@@ -1,4 +1,4 @@
-"""동영상을 통째로 받아 1초마다 한 장을 뽑고 이미지 모델로 판정한다. 알림 기록(DB)에는 남기지 않는다."""
+"""동영상을 통째로 받아 1초마다 한 장을 뽑고 이미지 모델로 판정한다. 3장 연속이면 고른 구역에 알림을 만든다."""
 import base64
 import json
 import logging
@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 
 import cv2
+from app import config
 from PIL import Image
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
@@ -54,7 +55,7 @@ def cut(path: str, limit: int):
         cap.release()
 
 
-def judge(tmp, model, limit):
+def judge(tmp, model, limit, alert=None):
     def line(**data):
         return json.dumps(data, ensure_ascii=False) + "\n"
 
@@ -73,7 +74,16 @@ def judge(tmp, model, limit):
             count += 1
             small = cv2.resize(frame, (960, round(h * 960 / w)), interpolation=cv2.INTER_AREA) if w > 960 else frame
             jpg = base64.b64encode(cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 82])[1]).decode()
-            yield line(t=second, skipped=skipped, boxes=boxes, run=run, alarm=run >= STREAK, w=w, h=h, img=jpg)
+            sent = {}
+            if alert and run == STREAK:
+                try:
+                    full = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()
+                    event = alert(full, found)
+                    sent = {"alert": {"id": event["id"], "zone": event["zone_id"], "merged": event["detection"]["merged"]}}
+                except Exception:
+                    log.exception("동영상 알림 실패")
+                    sent = {"alert_error": "알림을 만들지 못했습니다"}
+            yield line(**sent, t=second, skipped=skipped, boxes=boxes, run=run, alarm=run >= STREAK, w=w, h=h, img=jpg)
         yield line(done=count) if count else line(error="동영상에서 사진을 뽑지 못했습니다")
     except ValueError:
         yield line(error="열 수 없는 동영상입니다")
@@ -88,8 +98,8 @@ def judge(tmp, model, limit):
 class Judging(StreamingResponse):
     """보는 사람이 중간에 나가도 판정을 멈추고 다음 동영상을 받을 수 있게 정리한다."""
 
-    def __init__(self, tmp, model, limit=MAX_SECONDS):
-        self.tmp, self.lines = tmp, judge(tmp, model, limit)
+    def __init__(self, tmp, model, limit=MAX_SECONDS, alert=None):
+        self.tmp, self.lines = tmp, judge(tmp, model, limit, alert)
         super().__init__(self.lines, media_type="application/x-ndjson",
                          headers={"cache-control": "no-store", "x-accel-buffering": "no"})
 
@@ -101,13 +111,20 @@ class Judging(StreamingResponse):
             self.tmp.close()
 
 
-async def receive_video(request: Request, model):
+async def receive_video(request: Request, state):
     if request.method != "POST" or request.headers.get("x-video") != "1":
         return JSONResponse({"error": "동영상 화면에서만 보낼 수 있습니다"}, 403)
+    model, zone, alert = state.image_model, request.query_params.get("zone"), None
+    if zone:
+        if zone not in config.ZONES:
+            return JSONResponse({"error": "등록되지 않은 구역입니다"}, 400)
+
+        def alert(jpg, boxes):
+            return state.save_video_alert(jpg, boxes, zone)
     if chosen := request.query_params.get("id"):
         if chosen not in library():
             return JSONResponse({"error": "서버에 없는 영상입니다"}, 404)
-        return Judging(open(LIBRARY / f"{chosen}.mp4", "rb"), model, LIBRARY_SECONDS)
+        return Judging(open(LIBRARY / f"{chosen}.mp4", "rb"), model, LIBRARY_SECONDS, alert)
     tmp = tempfile.NamedTemporaryFile(prefix="video119_", suffix=".bin")
     size, head = 0, b""
     try:
@@ -125,7 +142,7 @@ async def receive_video(request: Request, model):
     if not is_video(head):
         tmp.close()
         return JSONResponse({"error": "mp4, mov, webm, avi 동영상만 받습니다"}, 400)
-    return Judging(tmp, model)
+    return Judging(tmp, model, alert=alert)
 
 
 async def handle(scope, receive, send, backend):
@@ -134,12 +151,14 @@ async def handle(scope, receive, send, backend):
         response = HTMLResponse((HERE / "video.html").read_text(encoding="utf-8"), headers={"cache-control": "no-store"})
     elif path == "/video/list":
         response = JSONResponse(list(library().values()), headers={"cache-control": "no-store"})
+    elif path == "/video/zones":
+        response = JSONResponse(config.ZONES, headers={"cache-control": "no-store"})
     elif path.startswith("/video/lib/"):
         name, _, kind = path[len("/video/lib/"):].rpartition(".")
         media = {"mp4": "video/mp4", "jpg": "image/jpeg"}.get(kind)
         response = FileResponse(LIBRARY / f"{name}.{kind}", media_type=media) if media and name in library() else Response(status_code=404)
     elif path == "/video/judge":
-        response = await receive_video(Request(scope, receive), backend.state.image_model)
+        response = await receive_video(Request(scope, receive), backend.state)
     else:
         response = Response(status_code=404)
     await response(scope, receive, send)

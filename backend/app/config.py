@@ -17,6 +17,10 @@ MAX_IMAGE_BYTES = 10 * 1024 * 1024
 # 오탐 원인. 글로 쓰면 "용접", "용접 불꽃"이 따로 세어지므로 정해진 값에서 고른다
 DISMISS_CAUSES = {"WELDING": "용접", "LIGHT": "조명·노을", "STEAM_DUST": "수증기·먼지", "SENSOR_FAULT": "센서 고장", "OTHER": "기타"}
 
+# 확인이 늦은 현장 확인 알림을 즉시 신고로 올리는 시간 (초)
+ACK_SECONDS = int(os.getenv("ACK_SECONDS", "60"))           # 감지한 뒤 아무도 확인하지 않음
+RESOLVE_SECONDS = int(os.getenv("RESOLVE_SECONDS", "600"))  # 조치하러 간 뒤 결과를 남기지 않음
+
 # 판정 기준 (API.md 2장)
 IMAGE_REVIEW = 0.15
 IMAGE_REPORT = 0.5

@@ -7,46 +7,47 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
 <style>
   :root {
-    --page: #000; --surface: #0d0d0d; --raise: #141414; --line: #333; --ink: #f4f4f4; --ink-2: #b4b4b4;
-    --accent: #fff; --critical: #ff6b54; --warning: #ffbc46; --good: #b4b4b4;
-    --fire: #ff6b54; --calm: #86daed; --wait: #8a8a8a;
+    --page: #11100f; --surface: #191817; --raise: #1d1d1c; --line: #31302f; --ink: #f4f2eb; --ink-2: #b4b3ae;
+    --accent: #faf8f3; --critical: #e56343; --warning: #e3b04e; --good: #b4b3ae;
+    --fire: #e56343; --calm: #a9c4b8; --wait: #8a8985;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 "Pretendard Variable", Pretendard, "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; letter-spacing: -.024em; word-break: keep-all; font-variant-numeric: tabular-nums; }
   h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; }
   h1, h2, h3 { letter-spacing: -.045em; line-height: 1.32; }
   button, input { font: inherit; letter-spacing: inherit; color: inherit; }
-  :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  :focus-visible { outline: 3px solid #faf8f3; outline-offset: 2px; }
   [hidden] { display: none !important; }
 
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; min-height: 68px; padding: 12px clamp(20px, 2vw, 38px); background: radial-gradient(60% 260% at 0% 0%, #4a1712 0%, #1d0b09 30%, #000 62%); border-bottom: 1px solid var(--line); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; min-height: 68px; padding: 12px clamp(20px, 2vw, 38px); background: #211f1d; border-bottom: 1px solid var(--line); }
   h1 { font-size: 21px; font-weight: 750; }
   header .note { font-size: 14px; color: var(--ink-2); }
   #statsBtn { margin-left: auto; }
   #lookup { display: flex; }
-  input { height: 40px; min-width: 0; padding: 0 12px; border: 1px solid #777; border-radius: 2px; background: #000; color: var(--ink); }
-  input::placeholder { color: #999; }
-  select { font: inherit; letter-spacing: inherit; height: 40px; padding: 0 10px; border: 1px solid #777; border-radius: 2px; background: #000; color: var(--ink); }
+  #statsBtn[hidden] + #lookup { margin-left: auto; }
+  input { height: 40px; min-width: 0; padding: 0 12px; border: 1px solid #777673; border-radius: 2px; background: #11100f; color: var(--ink); }
+  input::placeholder { color: #999894; }
+  select { font: inherit; letter-spacing: inherit; height: 40px; padding: 0 10px; border: 1px solid #777673; border-radius: 2px; background: #11100f; color: var(--ink); }
   #lookup input { width: 210px; border-right: 0; border-radius: 2px 0 0 2px; }
-  button { height: 40px; padding: 0 16px; border: 1px solid #777; border-radius: 2px; background: transparent; color: var(--ink); font-weight: 600; white-space: nowrap; cursor: pointer; }
-  button:hover { background: #262626; }
+  button { height: 40px; padding: 0 16px; border: 1px solid #777673; border-radius: 2px; background: transparent; color: var(--ink); font-weight: 600; white-space: nowrap; cursor: pointer; }
+  button:hover { background: #292827; }
   button:disabled { opacity: .5; cursor: default; }
-  #lookup button, button.primary { background: #fff; border-color: #fff; color: #0a0a0a; font-weight: 650; }
+  #lookup button, button.primary { background: #faf8f3; border-color: #faf8f3; color: #171716; font-weight: 650; }
   #lookup button { border-radius: 0 2px 2px 0; }
-  #lookup button:hover, button.primary:hover { background: #dcdcdc; border-color: #dcdcdc; }
-  #banner { padding: 9px clamp(20px, 2vw, 38px); background: #1f1707; border-bottom: 1px solid #5c4413; color: #ffd58e; font-size: 14px; }
+  #lookup button:hover, button.primary:hover { background: #dcdad4; border-color: #dcdad4; }
+  #banner { padding: 9px clamp(20px, 2vw, 38px); background: #1f1707; border-bottom: 1px solid #5c4413; color: #ecc782; font-size: 14px; }
 
   main { display: grid; grid-template-columns: clamp(300px, 25%, 390px) minmax(0, 1fr); align-items: stretch; min-height: calc(100dvh - 68px); }
   .panel { min-width: 0; background: var(--surface); }
-  main > .panel:first-child { background: var(--raise); border-right: 1px solid #2b2b2b; }
+  main > .panel:first-child { background: var(--raise); border-right: 1px solid #2c2b2a; }
   .list-head { display: flex; align-items: center; justify-content: space-between; min-height: 64px; padding: 0 20px; border-bottom: 1px solid var(--line); }
   h2 { font-size: 18px; font-weight: 650; } h3 { font-size: 16px; font-weight: 650; margin-bottom: 10px; }
   .list-head label { font-size: 14px; color: var(--ink-2); display: flex; gap: 7px; align-items: center; cursor: pointer; }
-  .list-head input { width: 17px; height: 17px; margin: 0; accent-color: #ff7a62; }
-  #events { list-style: none; max-height: calc(100dvh - 133px); overflow: auto; scrollbar-color: #555 transparent; }
+  .list-head input { width: 17px; height: 17px; margin: 0; accent-color: #f49a80; }
+  #events { list-style: none; max-height: calc(100dvh - 133px); overflow: auto; scrollbar-color: #555452 transparent; }
   #events button { display: grid; gap: 5px; width: 100%; height: auto; text-align: left; font-weight: 450; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 14px 20px; }
   #events button:focus-visible { outline-offset: -3px; }
-  #events button[aria-current=true] { background: #2b2b2b; }
+  #events button[aria-current=true] { background: #2c2b2a; }
   #events .row { flex-wrap: wrap; display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
   .sub { color: var(--ink-2); font-size: 14px; }
   .empty { padding: 28px 20px; color: var(--ink-2); }
@@ -55,31 +56,31 @@
   #sim .sub { margin: 2px 0 12px; }
   #sim .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   #sim .wide { grid-column: 1 / -1; }
-  #sim .fire { border-color: var(--fire); color: #ff927e; }
+  #sim .fire { border-color: var(--fire); color: #f49a80; }
   #own { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 8px; }
   #own .pick { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   #own label { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr 40px; gap: 10px; align-items: center; font-size: 14px; color: var(--ink-2); }
-  #own input[type=range] { height: 24px; padding: 0; border: 0; background: none; accent-color: #ff7a62; }
+  #own input[type=range] { height: 24px; padding: 0; border: 0; background: none; accent-color: #f49a80; }
   #own output { text-align: right; color: var(--ink); }
   #simState { margin-top: 8px; font-size: 14px; color: var(--ink-2); }
   #simState:empty { display: none; }
-  #simState.error { color: #ff927e; }
+  #simState.error { color: #f49a80; }
 
   .badge { font-weight: 700; white-space: nowrap; }
   .badge i { display: none; }
-  .REPORT { color: #ff927e; } .REVIEW { color: #ffcc7c; } .NORMAL { color: #d0d0d0; }
+  .REPORT { color: #f49a80; } .REVIEW { color: #ecc782; } .NORMAL { color: #d0cec9; }
 
   #detail { padding: clamp(20px, 2vw, 34px); }
   .top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; align-items: baseline; }
   .top .badge { font-size: 28px; letter-spacing: -.05em; line-height: 1.3; }
   .reason { margin: 6px 0 20px; font-size: 17px; }
   .cols { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr); gap: clamp(24px, 2.4vw, 44px); align-items: start; }
-  .photo { position: relative; line-height: 0; background: #000; overflow: hidden; }
+  .photo { position: relative; line-height: 0; background: #11100f; overflow: hidden; }
   .photo img { width: 100%; display: block; }
-  .box { position: absolute; border: 2px solid #ffdc38; box-shadow: 0 0 0 1px #222; }
-  .box.smoke { border-color: #86daed; }
-  .box span { position: absolute; left: 0; top: 0; padding: 3px 7px; background: #ffdc38; color: #111; font-size: 13px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
-  .box.smoke span { background: #86daed; }
+  .box { position: absolute; border: 2px solid #f0cd45; box-shadow: 0 0 0 1px #262524; }
+  .box.smoke { border-color: #a9c4b8; }
+  .box span { position: absolute; left: 0; top: 0; padding: 3px 7px; background: #f0cd45; color: #1c1b1a; font-size: 13px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
+  .box.smoke span { background: #a9c4b8; }
   .caption { margin-top: 10px; }
 
   .facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 20px; margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
@@ -88,7 +89,7 @@
   .shap { display: grid; grid-template-columns: auto minmax(90px, 1fr) auto; gap: 12px 14px; align-items: center; }
   .shap .name b { display: block; font-weight: 600; line-height: 1.3; }
   .track { position: relative; height: 14px; }
-  .track::before { content: ""; position: absolute; left: 50%; top: -7px; bottom: -7px; width: 1px; background: #777; }
+  .track::before { content: ""; position: absolute; left: 50%; top: -7px; bottom: -7px; width: 1px; background: #777673; }
   .bar { position: absolute; top: 0; height: 14px; }
   .bar.up { left: 50%; background: var(--fire); }
   .bar.down { right: 50%; background: var(--calm); }
@@ -111,19 +112,24 @@
   .form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
   .form label { font-size: 14px; color: var(--ink-2); display: grid; gap: 5px; }
   .form label.grow { flex: 1 1 220px; }
+  .pair { display: flex; gap: 10px; }
+  .ph { display: inline-block; white-space: pre-wrap; }
+  p, li span { text-wrap: pretty; }
+  .due { flex-basis: 100%; margin-bottom: 12px; font-weight: 600; }
+  .due b { font-size: 20px; }
   .receipt { font-size: 28px; font-weight: 700; letter-spacing: 0; }
   .history { list-style: none; margin-top: 14px; }
   .history li { display: grid; grid-template-columns: auto 116px 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
-  .error { color: #ff927e; margin-top: 10px; }
+  .error { color: #f49a80; margin-top: 10px; }
   @media (min-width: 1001px) {
     body { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
     header, #banner { flex: none; }
     main { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
-    .panel { min-height: 0; overflow: auto; scrollbar-color: #555 transparent; }
+    .panel { min-height: 0; overflow: auto; scrollbar-color: #555452 transparent; }
     main > .panel:first-child { display: flex; flex-direction: column; overflow: hidden; }
     .list-head, #sim { flex: none; }
     #events { flex: 1; min-height: 0; max-height: none; }
-    .cols > div:first-child { --rest: 475px; }
+    .cols > div:first-child { --rest: 510px; }
     .cols > div:first-child:has(.history) { --rest: 575px; }
     .photo { width: fit-content; max-width: 100%; }
     .photo img { width: auto; max-width: 100%; max-height: max(170px, calc(100dvh - var(--rest))); }
@@ -141,6 +147,10 @@
     .stats th, .stats td { padding-left: 8px; }
     .stats th { white-space: normal; }
   }
+  .stats-only > header, .stats-only main > .panel:first-child { display: none; }
+  .stats-only main { grid-template-columns: minmax(0, 1fr); }
+  .stats-only .stats { max-width: 1100px; }
+  @media (max-width: 480px) { .history li { grid-template-columns: auto 1fr; gap: 4px 12px; } .history li > :last-child { grid-column: 1 / -1; } }
   @media (max-width: 480px) { #lookup { width: 100%; } #lookup input { flex: 1; width: auto; } }
 </style>
 </head>
@@ -184,17 +194,27 @@
 </main>
 <script>
 const RECEIPT_TYPE = { E: "즉시 신고", C: "사람 확인" };   // 접수번호의 첫 글자. 예전 번호는 119로 시작한다
+const STATS_ONLY = location.hash === "#stats";   // 관제 화면의 구역별 통계 메뉴에서 열 때
+document.body.classList.toggle("stats-only", STATS_ONLY);
 const isReceipt = hash => /^#(E|C|119)-/.test(hash);
 const DECISION = { REPORT: ["즉시 신고", "!"], REVIEW: ["사람 확인", "?"], NORMAL: ["정상", "✓"] };
-const STATUS = { WAITING: "확인 대기", CONFIRMED: "접수 완료", DISMISSED: "오탐 처리", NORMAL: "처리 불필요", MERGED: "다른 알림에 묶임" };
+const STATUS = { WAITING: "확인 대기", CONFIRMED: "접수 완료", DISMISSED: "오탐 처리", RESOLVED: "진화 완료", NORMAL: "처리 불필요", MERGED: "다른 알림에 묶임" };
 const ACTION = { DETECTED: "감지", CONFIRMED: "관리자 확인", DISMISSED: "오탐 처리", RECEIVED: "모의 접수",
-  ESCALATED: "즉시 신고로 올림", UPDATED: "근거 바뀜" };
+  ESCALATED: "즉시 신고로 올림", UPDATED: "근거 바뀜", ACKED: "조치하러 감", RESOLVED: "진화 완료", OVERDUE: "즉시 신고로 올림" };
 const CAUSE = { WELDING: "용접", LIGHT: "조명·노을", STEAM_DUST: "수증기·먼지", SENSOR_FAULT: "센서 고장", OTHER: "기타" };
 const LABEL = { smoke: "연기", fire: "불꽃", fire_large: "큰 불꽃", fire_xlarge: "더 큰 불꽃" };
-const SENSOR = { smoke: ["연기 감지기", "%"], heat: ["온도 감지기", "°C"] };
+const SENSOR = { smoke: ["연기 감지기", "%"], heat: ["온도 감지기", "°C"], video: ["카메라", ""] };
 const $ = id => document.getElementById(id);
 const time = iso => iso.slice(11, 19);
-const cut = n => (Math.floor(n * 100 + 1e-6) / 100).toFixed(2);   // 서버의 판정 이유와 같게 버림
+const pct100 = n => `${Math.floor(n * 100 + 1e-6)}%`;
+// 서버가 남긴 판정 이유를 처음 보는 사람도 읽을 수 있는 말로 바꾼다
+const plain = t => String(t ?? "")
+  .replace(/^(REPORT|REVIEW|NORMAL): /, (_, d) => `${DECISION[d][0]} · `)
+  .replace(/이미지 확신도 ([\d.]+) \([^)]*\)/, (_, n) => n >= 0.15 ? `사진으로 본 불일 가능성 ${pct100(n)}` : "사진에는 불꽃·연기 없음")
+  .replace(/센서 이상 \(확률 [\d.]+, 기준값 ([^)]+) 이상\)/, "센서 값이 위험 기준 $1 이상")
+  .replace(/센서 이상 \(확률 ([\d.]+)\)/, (_, n) => `센서로 본 불일 가능성 ${pct100(n)}`)
+  .replace("센서 없음 (동영상만 확인)", "센서 없이 동영상만 확인")
+  .replace(/센서 정상 \(확률 [\d.]+\)/, "센서 값은 정상");
 const minus = n => String(n).replace("-", "−");
 
 // 서버에서 온 글자는 모두 텍스트로만 넣는다
@@ -203,7 +223,10 @@ function h(tag, props = {}, ...children) {
   el.append(...children.filter(c => c != null));
   return el;
 }
+// 줄이 바뀌어도 "센서 값은 / 정상"처럼 말 중간이 끊기지 않게 쉼표와 가운뎃점에서만 나눈다
+const phrases = text => String(text).split(/(?<=, | · | → )/).map(t => h("span", { className: "ph" }, t));
 const repeats = e => e.detected_count > 1 ? ` · ${e.detected_count}번 감지` : "";
+const state = e => e.status === "WAITING" && e.overdue_reason ? e.overdue_reason : e.status === "WAITING" && e.acked_at ? "조치 중" : STATUS[e.status];
 const badge = d => h("span", { className: `badge ${d}` }, h("i", { ariaHidden: "true" }, DECISION[d][1]), DECISION[d][0]);
 
 async function api(path, body) {
@@ -213,6 +236,7 @@ async function api(path, body) {
   return data;
 }
 
+let asked = false;   // 관제 화면이 알림 하나를 골라 열었으면 첫 화면에서 다른 알림으로 바꾸지 않는다
 let events = [], shown = null, statsShown = false, listKey = "", request = 0;
 
 function renderList() {
@@ -223,20 +247,20 @@ function renderList() {
   $("events").replaceChildren(...(rows.length ? rows.map(e => {
     const button = h("button", { type: "button", onclick: () => open(e.id) },
       h("div", { className: "row" }, badge(e.decision), h("span", { className: "sub" }, time(e.last_received_at))),
-      h("div", { className: "row" }, e.zone_id, h("span", { className: "sub" },
-        (e.zone_known ? "" : "위치 확인 필요 · ") + (e.sensor_fault ? "센서 고장 · " : "") + (e.image_fault ? "사진 없음 · " : "") + STATUS[e.status] + repeats(e))));
+      h("div", { className: "row" }, e.zone_id, h("span", { className: "sub" }, ...phrases(
+        (e.zone_known ? "" : "위치 확인 필요 · ") + (e.source === "VIDEO" ? "동영상 · " : e.sensor_fault ? "센서 고장 · " : "") + (e.image_fault ? "사진 없음 · " : "") + state(e) + repeats(e)))));
     button.setAttribute("aria-current", e.id === shown?.id);
     return h("li", {}, button);
   }) : [h("li", { className: "empty" }, "아직 감지된 이상이 없습니다. 시뮬레이터 버튼을 누르면 여기에 나타납니다.")]));
 }
 
 function photo(e) {
-  if (!e.image_url) return h("p", { className: "empty" }, "쓸 수 있는 사진이 없어 센서만으로 판정했습니다. 카메라를 점검해 주세요.");
+  if (!e.image_url) return h("p", { className: "empty" }, ...phrases("사진 없음 · 센서만으로 판정 · 카메라 점검 필요"));
   const img = h("img", { src: e.image_url, alt: `${e.zone_id} CCTV 사진` });
   const wrap = h("div", { className: "photo" }, img);
   img.onload = () => e.judgment.boxes.forEach(b => {
     const box = h("div", { className: `box ${b.label === "smoke" ? "smoke" : ""}` },
-      h("span", {}, `${LABEL[b.label] ?? b.label} ${cut(b.confidence)}`));
+      h("span", {}, `${LABEL[b.label] ?? b.label} ${pct100(b.confidence)}`));
     const pct = (v, total) => `${v / total * 100}%`;
     Object.assign(box.style, { left: pct(b.x, img.naturalWidth), top: pct(b.y, img.naturalHeight),
       width: pct(b.w, img.naturalWidth), height: pct(b.h, img.naturalHeight) });
@@ -244,30 +268,57 @@ function photo(e) {
   });
   const n = e.judgment.boxes.length;
   return h("div", {}, wrap, h("p", { className: "sub caption" },
-    n ? `이미지 모델이 찾은 곳 ${n}개 · 숫자는 확신도(0~1)` : "이미지 모델이 찾은 불꽃이나 연기가 없습니다"));
+    ...phrases(n ? `AI가 사진에서 찾은 곳 ${n}개 · %는 AI가 확신하는 정도` : "AI가 사진에서 찾은 불꽃·연기 없음")));
 }
 
 function shap(e) {
-  const list = e.judgment.shap, title = h("h3", {}, "센서 판정 근거 (SHAP)");
-  if (e.sensor.fault) return h("div", {}, title, h("p", { className: "sub" }, "센서 값을 쓸 수 없어 근거 값이 없습니다. 감지기를 점검해 주세요."));
-  if (!list) return h("div", {}, title, h("p", { className: "sub" }, "센서 모델이 임시 판정이라 근거 값이 없습니다."));
-  const unit = SENSOR[e.sensor.sensor_type][1];
-  const names = { val: ["현재 값", unit], diff: ["직전보다 오른 정도", unit], prev: ["직전 값", unit],
-    max3: ["최근 3개 중 최댓값", unit], gap_min: ["직전 기록과의 간격", "분"], is_smoke: ["감지기 종류", ""] };
+  const list = e.judgment.shap, abnormal = e.judgment.sensor_abnormal,
+    title = h("h3", {}, abnormal ? "AI가 위험하다고 본 이유" : e.source === "VIDEO" ? "AI가 위험하다고 본 이유" : e.sensor.fault ? "센서 상태" : e.judgment.decision === "NORMAL" ? "AI가 안전하다고 본 이유" : "센서가 안전하다고 본 이유");
+  if (e.source === "VIDEO") return h("div", {}, title, h("p", {}, "사진 3장 연속 불꽃·연기 감지"));
+  if (e.sensor.fault) return h("div", {}, title, h("p", { className: "sub" }, ...phrases("센서 값 없음 · 감지기 점검 필요")));
+  if (!list) return h("div", {}, title, h("p", { className: "sub" }, "임시 판정 · 이유 없음"));
+  const unit = SENSOR[e.sensor.sensor_type][1], kind = e.sensor.sensor_type === "smoke" ? "연기" : "온도", f = e.sensor.features;
+  const names = { val: [`지금 ${kind}`, unit], diff: ["바로 전과의 차이", unit], prev: [`바로 전 ${kind}`, unit],
+    max3: ["최근 3번 중 가장 높은 값", unit], gap_min: ["바로 전 기록 뒤 지난 시간", "분"], is_smoke: ["감지기 종류", ""] };
+  const now = `${minus(f.val)}${unit}`, before = f.prev == null ? "" : `${minus(f.prev)}${unit}`;
+  const why = !abnormal ? `지금 ${kind} ${now} · 정상 범위`
+    : e.judgment.sensor_score < 0.5 ? `${kind} ${now} · 위험 기준 이상`
+    : f.diff > 0 ? `${kind} ${before} → ${now} 상승` : `${kind} ${now} · 높음`;
   const max = Math.max(...list.map(s => Math.abs(s.contribution)), 0.001);
-  const rows = list.flatMap(s => {
+  const size = s => { const share = Math.abs(s.contribution) / max; return share >= 0.6 ? "큼" : share >= 0.2 ? "보통" : "작음"; };
+  const rows = list.filter(s => Math.abs(s.contribution) / max >= 0.05).flatMap(s => {
     const [name, u] = names[s.feature], up = s.contribution >= 0;
     const value = s.feature === "is_smoke" ? (s.value ? "연기" : "온도") : s.value == null ? "이전 기록 없음" : `${minus(+s.value.toFixed(1))}${u}`;
     const bar = h("div", { className: `bar ${up ? "up" : "down"}` });
     bar.style.width = `${Math.abs(s.contribution) / max * 50}%`;
     return [h("div", { className: "name" }, h("b", {}, name), h("span", { className: "sub" }, value)),
-      h("div", { className: "track", title: `${name} ${value}: ${up ? "화재" : "정상"} 쪽으로 ${Math.abs(s.contribution).toFixed(2)}` }, bar),
-      h("div", { className: "num" }, `${up ? "+" : "−"}${Math.abs(s.contribution).toFixed(2)}`)];
+      h("div", { className: "track", title: `${name} ${value}: ${up ? "위험" : "안전"}하다고 본 이유, 영향 ${size(s)}` }, bar),
+      h("div", { className: "sub" }, `영향 ${size(s)}`)];
   });
   const key = (color, text) => { const i = h("i"); i.style.background = `var(--${color})`; return h("span", {}, i, text); };
-  return h("div", {}, title, h("div", { className: "legend" }, key("calm", "← 정상 쪽"), key("fire", "화재 쪽 →")),
+  return h("div", {}, title, h("p", { style: "margin-bottom:12px" }, ...phrases(why)), h("div", { className: "legend" }, key("fire", "위험 쪽"), key("calm", "안전 쪽")),
     h("div", { className: "shap" }, ...rows));
 }
+
+const span = s => s >= 60 ? `${Math.floor(s / 60)}분 ${String(s % 60).padStart(2, "0")}초` : `${s}초`;
+let deadline = null;
+function tick() {
+  if (deadline != null && $("due")) $("due").textContent = span(Math.max(0, Math.ceil((deadline - performance.now()) / 1000)));
+}
+setInterval(tick, 250);
+
+// 확인 대기 중인 알림에 남은 시간이나 올라간 이유를 보여준다
+function dueNote(e) {
+  deadline = e.due_in == null ? null : performance.now() + e.due_in * 1000;
+  if (e.status !== "WAITING") return null;
+  if (e.overdue_reason) return h("p", { className: "due REPORT" }, ...phrases(`${e.overdue_reason} → 즉시 신고`));
+  if (e.due_in == null) return e.acked_at ? h("p", { className: "due REVIEW" }, "조치 중") : null;
+  return h("p", { className: "due REVIEW" }, ...(e.acked_at ? phrases("조치 중 · ") : []),
+    h("span", { className: "ph" }, e.acked_at ? "결과가 없으면 즉시 신고까지 " : "확인이 없으면 즉시 신고까지 ", h("b", { id: "due", className: "num" }, span(e.due_in))));
+}
+const historyList = list => h("ol", { className: "history" }, ...list.map(x => h("li", {},
+  h("span", { className: "num sub" }, time(x.at)), h("b", {}, ACTION[x.action] ?? x.action),
+  h("span", {}, ...phrases([x.actor === "system" ? "" : x.actor, plain(CAUSE[x.detail] ?? x.detail)].filter(Boolean).join(" · "))))));
 
 function actions(e) {
   const area = h("div", { className: "action" });
@@ -275,39 +326,42 @@ function actions(e) {
     const operator = h("input", { id: "operator", value: "관리자1", maxLength: 100, required: true });
     const memo = h("input", { id: "memo", maxLength: 500, placeholder: "예: CCTV로 불꽃 확인" });
     const error = h("p", { className: "error", role: "alert" });
-    const confirm = h("button", { className: "primary" }, "확인 · 119 모의 접수");
+    // 현장 확인은 먼저 보러 가고, 즉시 신고는 바로 접수한다
+    const review = e.judgment.decision === "REVIEW", first = review ? (e.acked_at ? "resolve" : "ack") : "confirm";
+    const main = h("button", { className: "primary" }, { ack: "확인 · 조치하러 감", resolve: "진화 완료", confirm: "확인 · 119 모의 접수" }[first]);
+    const more = review ? h("button", { type: "button", onclick: () => submit("confirm", { memo: memo.value || null }) }, "119 모의 접수")
+      : e.overdue_reason ? h("button", { type: "button", onclick: () => submit("resolve", { memo: memo.value || null }) }, "진화 완료") : null;
     const cause = h("select", { id: "cause", ariaLabel: "오탐 원인" }, h("option", { value: "" }, "오탐 원인 고르기"),
       ...Object.entries(CAUSE).map(([value, name]) => h("option", { value }, name)));
     const dismiss = h("button", { type: "button" }, "오탐 처리");
     const submit = async (path, body) => {
       if (!form.reportValidity()) return;
-      confirm.disabled = dismiss.disabled = true;
+      const buttons = [...form.querySelectorAll("button")];
+      buttons.forEach(b => b.disabled = true);
       try {
         await api(`/api/events/${e.id}/${path}`, { operator: operator.value, ...body });
         await refresh();
         await open(e.id);
       } catch (err) {
         error.textContent = err.message;
-        confirm.disabled = dismiss.disabled = false;
+        buttons.forEach(b => b.disabled = false);
       }
     };
-    const form = h("form", { className: "form", onsubmit: ev => { ev.preventDefault(); submit("confirm", { memo: memo.value || null }); } },
-      h("label", {}, "담당자", operator), h("label", { className: "grow" }, "메모", memo), confirm, cause, dismiss);
+    const form = h("form", { className: "form", onsubmit: ev => { ev.preventDefault(); submit(first, { memo: memo.value || null }); } },
+      h("label", {}, "담당자", operator), h("label", { className: "grow" }, "메모", memo), main, more, h("div", { className: "pair" }, cause, dismiss));
     dismiss.onclick = () => {
       if (cause.value) return submit("dismiss", { cause: cause.value, reason: memo.value || null });
       error.textContent = "오탐 원인을 먼저 골라 주세요.";
       cause.focus();
     };
-    area.append(h("h3", {}, "관리자 확인"), form, error);
+    area.append(h("h3", {}, "관리자 확인"), dueNote(e) ?? "", form, error);
   } else if (e.report) {
     const type = e.receipt_no.split("-")[0];
     area.append(h("h3", {}, "모의 접수번호"), h("p", { className: "receipt" }, e.receipt_no),
       RECEIPT_TYPE[type] ? h("p", { className: e.judgment.decision }, `${type} · ${RECEIPT_TYPE[type]}`) : "",
-      h("ol", { className: "history" }, ...e.report.history.map(x => h("li", {},
-        h("span", { className: "num sub" }, time(x.at)), h("b", {}, ACTION[x.action] ?? x.action),
-        h("span", {}, [x.actor === "system" ? "" : x.actor, x.detail].filter(Boolean).join(" · "))))));
+      historyList(e.report.history));
   } else {
-    area.append(h("p", {}, e.status === "DISMISSED" ? `오탐으로 처리했습니다. 원인: ${CAUSE[e.dismiss_cause] ?? "기록 없음"}` : "정상 판정이라 처리할 것이 없습니다."));
+    area.append(h("p", {}, e.status === "RESOLVED" ? "진화 완료" : e.status === "DISMISSED" ? `오탐 처리 · 원인: ${CAUSE[e.dismiss_cause] ?? "기록 없음"}` : "정상 · 처리할 것 없음"), e.status === "NORMAL" ? "" : historyList(e.history));
   }
   return area;
 }
@@ -320,7 +374,7 @@ async function showStats() {
     shown = null;
     statsShown = true;
     history.replaceState(null, "", "#");
-    const PART = [["confirmed", "접수", "fire"], ["dismissed", "오탐", "calm"], ["waiting", "확인 대기", "wait"]];
+    const PART = [["confirmed", "접수", "fire"], ["resolved", "진화 완료", "warning"], ["dismissed", "오탐", "calm"], ["waiting", "확인 대기", "wait"]];
     const max = Math.max(1, ...zones.map(z => z.alerts)), most = Math.max(1, ...causes.map(c => c.count));
     const cell = (tag, text) => h(tag, {}, String(text));
     const bar = (total, parts) => {
@@ -333,19 +387,19 @@ async function showStats() {
       return h("td", { className: "wide" }, el);
     };
     const table = (heads, rows) => h("table", {}, h("thead", {}, h("tr", {}, ...heads.map(t => cell("th", t)))), h("tbody", {}, ...rows));
-    const rate = z => { const done = z.confirmed + z.dismissed; return done ? `${Math.round(z.dismissed / done * 100)}% (${z.dismissed}/${done})` : "–"; };
+    const rate = z => { const done = z.confirmed + z.dismissed + z.resolved; return done ? `${Math.round(z.dismissed / done * 100)}% (${z.dismissed}/${done})` : "–"; };
     const key = ([, name, color]) => { const i = h("i"); i.style.background = `var(--${color})`; return h("span", {}, i, name); };
     $("detail").replaceChildren(h("h2", {}, "구역별 통계"),
-      h("p", { className: "sub" }, "지금은 시뮬레이터로 보낸 기록입니다. 실제 현장의 통계가 아닙니다."),
+      h("p", { className: "sub" }, ...phrases("시뮬레이터 기록 · 실제 현장 통계 아님")),
       h("div", { className: "stats" },
         h("div", {}, h("h3", {}, "어디서 자주 감지되나"), zones.length ? h("div", { className: "legend" }, ...PART.map(key)) : null,
-          zones.length ? table(["구역", "", "알림", "접수", "오탐", "확인 대기", "처리한 것 중 오탐"], zones.map(z => h("tr", {}, cell("td", z.zone_id),
+          zones.length ? table(["구역", "", "알림", "접수", "진화 완료", "오탐", "확인 대기", "처리한 것 중 오탐"], zones.map(z => h("tr", {}, cell("td", z.zone_id),
             bar(z.alerts / max, PART.map(([k, name, color]) => [name, z[k], color])),
-            cell("td", z.alerts), cell("td", z.confirmed), cell("td", z.dismissed), cell("td", z.waiting), cell("td", rate(z)))))
-            : h("p", { className: "sub" }, "아직 알림이 없습니다.")),
+            cell("td", z.alerts), cell("td", z.confirmed), cell("td", z.resolved), cell("td", z.dismissed), cell("td", z.waiting), cell("td", rate(z)))))
+            : h("p", { className: "sub" }, "알림 없음")),
         h("div", {}, h("h3", {}, "왜 오탐이 났나"),
           causes.length ? table(["원인", "", "오탐"], causes.map(c => h("tr", {}, cell("td", c.label), bar(c.count / most, [[c.label, c.count, "calm"]]), cell("td", c.count))))
-            : h("p", { className: "sub" }, "아직 오탐으로 처리한 알림이 없습니다."))));
+            : h("p", { className: "sub" }, "오탐 없음"))));
     renderList();
   } catch (err) {
     if (mine === request) $("detail").replaceChildren(h("p", { className: "error" }, err.message));
@@ -358,15 +412,15 @@ function render(e) {
   const [kind, unit] = SENSOR[e.sensor.sensor_type], j = e.judgment, f = e.sensor.features;
   const fact = (k, v) => [h("dt", {}, k), h("dd", {}, v)];
   $("detail").replaceChildren(...[
-    h("div", { className: "top" }, badge(j.decision), h("span", { className: "sub" }, `${e.zone_id} · 이벤트 ${e.id} · ${STATUS[e.status]}${repeats(e)}`)),
-    h("p", { className: "reason" }, j.reason),
-    e.zone_known ? null : h("p", { className: "reason REVIEW" }, `위치 확인 필요: 위치가 없거나 등록되지 않은 구역입니다. 감지기 ${e.sensor.detector_id}의 위치를 확인해 주세요.`),
+    h("div", { className: "top" }, badge(j.decision), h("span", { className: "sub" }, ...phrases(`${e.zone_id} · 이벤트 ${e.id} · ${state(e)}${repeats(e)}`))),
+    h("p", { className: "reason" }, ...phrases(plain(j.reason))),
+    e.zone_known ? null : h("p", { className: "reason REVIEW" }, ...phrases(`위치 확인 필요 · 감지기 ${e.sensor.detector_id}`)),
     h("div", { className: "cols" }, h("div", {}, photo(e), actions(e)), h("div", {},
-      h("h3", {}, "센서 기록"),
-      h("dl", { className: "facts" }, ...fact(kind, e.sensor.detector_id), ...fact("측정 시각", time(e.measured_at)),
-        ...(e.sensor.fault ? fact("상태", h("span", { className: "REVIEW" }, "센서 고장")) : [
+      h("h3", {}, e.source === "VIDEO" ? "감지 기록" : "센서 기록"),
+      h("dl", { className: "facts" }, ...fact(kind, e.sensor.detector_id), ...fact(e.source === "VIDEO" ? "감지 시각" : "측정 시각", time(e.measured_at)),
+        ...(e.source === "VIDEO" ? [] : e.sensor.fault ? fact("상태", h("span", { className: "REVIEW" }, "센서 고장")) : [
           ...fact("측정값", f.prev == null ? `${f.val}${unit}` : `${f.prev}${unit} → ${f.val}${unit}`),
-          ...fact("화재 확률", cut(j.sensor_score))])),
+          ...fact("불일 가능성", pct100(j.sensor_score))])),
       shap(e)))].filter(Boolean));
   renderList();
 }
@@ -420,11 +474,15 @@ async function refresh() {
     $("banner").hidden = !stubs.length;
     $("banner").textContent = `${stubs.join(", ")} 모델 파일이 없어 임시 판정을 쓰고 있습니다. 실제 모델의 결과가 아닙니다.`;
     renderList();
+    if (STATS_ONLY) {
+      if (!statsShown || JSON.stringify([...before.values()]) !== JSON.stringify(next)) await showStats();
+      return;
+    }
     // 처리 중인 이벤트가 없을 때만 새 이상을 자동으로 연다. 접수번호로 새로 들어온 첫 화면은 그대로 둔다
     const incoming = events.find(e => e.status === "WAITING" && before.get(e.id)?.decision !== e.decision);
-    if (incoming && shown?.status !== "WAITING" && (before.size || !isReceipt(location.hash))) await open(incoming.id);
+    if (incoming && shown?.status !== "WAITING" && (before.size || !(asked || isReceipt(location.hash)))) await open(incoming.id);
     const now = shown?.status === "WAITING" && events.find(e => e.id === shown.id);
-    if (now && now.status === "WAITING" && now.detected_count !== shown.detected_count) await reopen(now.id);
+    if (now && now.status === "WAITING" && ["detected_count", "acked_at", "overdue_reason"].some(k => now[k] !== shown[k])) await reopen(now.id);
     if (statsShown && JSON.stringify([...before.values()]) !== JSON.stringify(next)) await showStats();
   } catch (err) {
     $("banner").hidden = false;
@@ -501,10 +559,13 @@ $("file").onchange = () => {
 $("smoke").oninput = () => $("smokeOut").textContent = `${$("smoke").value}%`;
 $("own").onsubmit = e => { e.preventDefault(); simulate(["A동-1층", "SD-0101", "smoke", 0, $("smoke").value * 10], $("file").files[0]); };
 
+// 동영상 화면에서 "알림 보기"를 누르면 그 알림을 연다
+addEventListener("message", ev => { if (ev.origin === location.origin && ev.data?.t === "119open") { asked = true; open(ev.data.id); } });
 $("statsBtn").onclick = showStats;
+$("statsBtn").hidden = top !== self;   // 관제 화면 안에서는 위쪽 메뉴에 있다
 $("all").onchange = renderList;
 $("lookup").onsubmit = e => { e.preventDefault(); lookup($("receipt").value.trim().toUpperCase()); };
-$("detail").replaceChildren(h("p", { className: "empty" }, "왼쪽에서 이벤트를 고르면 판정 근거가 여기에 나옵니다."));
+$("detail").replaceChildren(h("p", { className: "empty" }, "왼쪽에서 이벤트를 고르면 AI가 그렇게 본 이유가 여기에 나옵니다."));
 (async function loop() {
   if (isReceipt(location.hash)) await lookup(location.hash.slice(1));
   for (;;) { await refresh(); await new Promise(r => setTimeout(r, 2000)); }

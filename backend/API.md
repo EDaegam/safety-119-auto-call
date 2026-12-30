@@ -86,6 +86,7 @@
 | `WAITING` | 판정이 `REPORT`나 `REVIEW`라서 관리자 확인을 기다리는 중 |
 | `CONFIRMED` | 관리자가 확인해서 접수번호가 발급됨 |
 | `DISMISSED` | 관리자가 오탐으로 처리함 |
+| `RESOLVED` | 관리자가 불을 끄고 진화 완료로 처리함. 접수번호는 없음 |
 | `NORMAL` | 판정이 정상이라 따로 처리할 필요 없음 |
 | `MERGED` | 같은 구역의 확인 대기 알림에 묶임. 목록에는 나오지 않고, 묶인 알림은 `merged_into`에 있음 |
 
@@ -94,8 +95,19 @@
 - 같은 `zone_id`에 `WAITING` 알림이 있으면 새 알림을 만들지 않고 거기에 묶습니다. 알림의 `detected_count`가 1 늘고 `last_received_at`이 바뀝니다. 그래서 접수번호도 하나만 나옵니다.
 - 새 감지가 더 위험하면 알림의 판정, 사진, 센서 기록을 새 감지로 바꿉니다. `REVIEW`는 `REPORT`로 올라가고, 다시 약해져도 내려가지 않습니다.
 - 위험한 순서: `REPORT` > 이미지 확신도 구간(0.5 이상 > 0.15 이상 > 미만) > 센서 이상 > 사진이 있음
-- 관리자가 처리한 뒤(`CONFIRMED`, `DISMISSED`)에 또 감지되면 새 알림입니다.
+- 관리자가 처리한 뒤(`CONFIRMED`, `DISMISSED`, `RESOLVED`)에 또 감지되면 새 알림입니다.
 - `NORMAL` 판정은 묶지 않습니다. 묶인 감지의 측정값, 사진, 판정은 모두 DB에 남습니다.
+
+### 확인이 늦으면 즉시 신고로 올리기
+
+- `REVIEW` 알림을 1분 동안 아무도 확인하지 않으면 `REPORT`로 올립니다. `ack`로 조치하러 간 뒤에는 10분 동안 결과(`resolve`, `confirm`, `dismiss`)가 없으면 올립니다.
+- 서버가 1초마다 확인하므로 화면을 열어 두지 않아도 올라갑니다. 남은 시간은 이벤트 상세의 `due_in`(초)이고, 올라간 이유는 `overdue_reason`입니다.
+- 센서 고장이나 사진 없음뿐이고 위험 신호가 없으면 시간을 재지 않습니다(`due_in`이 `null`). 그 알림에 위험한 감지가 묶이면 그때부터 1분을 잽니다.
+- 시간은 환경 변수 `ACK_SECONDS`(기본 60), `RESOLVE_SECONDS`(기본 600)로 바꿉니다.
+
+### 동영상 알림
+
+`serve_all.py`의 동영상 화면에서 1초마다 뽑은 사진이 3장 연속 감지되면 고른 구역에 알림을 만듭니다. 센서가 없으므로 판정은 `REVIEW`이고 `source`가 `"VIDEO"`, `sensor_type`이 `"video"`입니다. 묶기와 시간 규칙은 똑같이 적용됩니다.
 
 `REPORT` 판정도 자동으로 접수하지 않습니다. 관리자가 확인을 눌러야 접수되고, 화면에서는 긴급으로 강조만 합니다.
 
@@ -109,6 +121,9 @@
 | `RECEIVED` | 모의 119 접수 완료 |
 | `ESCALATED` | 묶인 감지 때문에 `REVIEW`에서 `REPORT`로 올라감 |
 | `UPDATED` | 판정은 같지만 더 뚜렷한 감지로 사진과 근거가 바뀜 |
+| `ACKED` | 관리자가 조치하러 감 |
+| `RESOLVED` | 진화 완료 |
+| `OVERDUE` | 확인이나 결과가 늦어 `REPORT`로 올라감 |
 
 ### 박스 라벨 (`label`)
 
@@ -152,6 +167,8 @@
 | `GET` | `/api/events` | 관리자 화면 | 이벤트 목록 |
 | `GET` | `/api/events/{id}` | 관리자 화면 | 이벤트 상세와 판정 근거 |
 | `GET` | `/api/events/{id}/image` | 관리자 화면 | 원본 사진 |
+| `POST` | `/api/events/{id}/ack` | 관리자 화면 | 현장 확인하러 감 |
+| `POST` | `/api/events/{id}/resolve` | 관리자 화면 | 진화 완료 |
 | `POST` | `/api/events/{id}/confirm` | 관리자 화면 | 확인 후 모의 접수 |
 | `POST` | `/api/events/{id}/dismiss` | 관리자 화면 | 오탐 처리 |
 | `GET` | `/api/reports/{receipt_no}` | 관리자 화면 | 접수번호로 상태와 이력 조회 |
@@ -283,6 +300,18 @@
 
 ---
 
+### `POST /api/events/{id}/ack`, `POST /api/events/{id}/resolve`
+
+요청: `{ "operator": "관리자1", "memo": "소화기로 진화" }` (`memo`는 선택)
+
+응답: `200 OK`. 본문은 갱신된 이벤트 객체입니다. `ack`는 상태를 `WAITING`으로 두고 `acked_at`을 채우며, `resolve`는 `RESOLVED`로 바꿉니다.
+
+오류:
+- `404 EVENT_NOT_FOUND`
+- `409 ALREADY_HANDLED`: `ack`는 아직 확인하지 않은 `REVIEW` 알림에만, `resolve`는 `WAITING`에만 됩니다
+
+---
+
 ### `POST /api/events/{id}/confirm`
 
 요청:
@@ -365,7 +394,7 @@
 ```json
 {
   "zones": [
-    { "zone_id": "A동-3층", "alerts": 5, "detections": 12, "confirmed": 2, "dismissed": 2, "waiting": 1 }
+    { "zone_id": "A동-3층", "alerts": 5, "detections": 12, "confirmed": 2, "dismissed": 1, "resolved": 1, "waiting": 1 }
   ],
   "causes": [
     { "cause": "WELDING", "count": 2, "label": "용접" }
@@ -375,7 +404,7 @@
 
 - 위치가 비어 있던 알림은 `위치 모름` 한 줄로 합칩니다.
 - `alerts`: 알림 수. 묶인 감지는 알림 하나로 셉니다. `detections`는 묶인 것까지 센 감지 횟수입니다.
-- `confirmed`는 접수, `dismissed`는 오탐, `waiting`은 확인 대기 수입니다.
+- `confirmed`는 접수, `dismissed`는 오탐, `resolved`는 진화 완료, `waiting`은 확인 대기 수입니다.
 - `cause`가 생기기 전에 오탐 처리한 기록은 `cause`가 `null`이고 `label`이 "기록 없음"입니다.
 
 ---
@@ -402,3 +431,4 @@
 | 12/24 | 오탐 처리에 원인(`cause`) 필수로 추가, 이벤트에 `dismiss_cause` 추가, 구역별 통계 `GET /api/stats` 추가 |
 | 12/28 | 사진이나 위치가 없어도 거절하지 않고 판정(`image_fault`, `zone_known` 추가, `image_url`과 `image_score`가 `null`일 수 있음), 나올 수 없는 센서 값(연기 0~100%, 온도 -30~150°C 밖)은 센서 고장으로 처리 |
 | 12/28 | 센서 기준값 규칙 추가: 연기 58.5%, 온도 71.2°C 이상이면 모델과 상관없이 `sensor_abnormal: true` |
+| 12/30 | 확인이 1분, 결과가 10분 늦으면 즉시 신고로 올림(`ack`, `resolve`, `RESOLVED`, `OVERDUE`, `due_in`, `overdue_reason`), 동영상 3장 연속 감지 알림(`source`), 이벤트 상세에 `history` 추가 |
