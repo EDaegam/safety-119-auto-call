@@ -23,7 +23,7 @@ from .predictors import load_models
 
 NO_PHOTO = "no-photo"            # 사진이 없는 감지의 image_file. 같은 이름의 파일은 만들지 않는다
 UNKNOWN_ZONE = "위치 모름"
-RECEIPT_TYPE = {"REPORT": "E", "REVIEW": "C"}   # 접수번호에 넣는 글자. Emergency(즉시 신고), Check(사람 확인)
+RECEIPT_TYPE = {"REPORT": "E", "REVIEW": "C"}   # 접수번호의 첫 글자. Emergency(즉시 신고), Check(사람 확인)
 IMAGE_TYPES = {"JPEG": (".jpg", "image/jpeg"), "PNG": (".png", "image/png")}
 
 EVENT_SQL = """
@@ -347,10 +347,10 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
         at = now()
         with app.state.db.connect(write=True) as conn:
             event = close_waiting(conn, event_id, "CONFIRMED")
-            # 뒷번호는 E와 C, 글자가 없던 예전 번호까지 합쳐 하루 단위로 이어서 센다
+            # 뒷번호는 E와 C, 119로 시작하던 예전 번호까지 합쳐 하루 단위로 이어서 센다
             count = conn.execute("SELECT COUNT(*) FROM reports WHERE receipt_no LIKE ?",
-                                 (f"119-%{at:%Y%m%d}-%",)).fetchone()[0]
-            receipt_no = f"119-{RECEIPT_TYPE[event['decision']]}-{at:%Y%m%d}-{count + 1:04d}"
+                                 (f"%{at:%Y%m%d}-%",)).fetchone()[0]
+            receipt_no = f"{RECEIPT_TYPE[event['decision']]}-{at:%Y%m%d}-{count + 1:04d}"
             conn.execute("INSERT INTO reports VALUES (?, ?, 'RECEIVED', ?)", (receipt_no, event_id, at.isoformat()))
             add_history(conn, event_id, at.isoformat(), "CONFIRMED", operator, memo or "")
             add_history(conn, event_id, at.isoformat(), "RECEIVED", "system", "모의 119 접수")
