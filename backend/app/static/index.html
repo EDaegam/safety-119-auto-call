@@ -150,7 +150,7 @@
   <span class="note">시연 화면 · 119 접수는 모의이며 실제로 신고하지 않습니다</span>
   <button type="button" id="statsBtn">구역별 통계</button>
   <form id="lookup">
-    <input id="receipt" aria-label="접수번호" placeholder="119-20261224-0001" autocomplete="off" required>
+    <input id="receipt" aria-label="접수번호" placeholder="119-E-20261224-0001" autocomplete="off" required>
     <button>접수 조회</button>
   </form>
 </header>
@@ -183,6 +183,7 @@
   <section class="panel" id="detail" aria-live="polite"></section>
 </main>
 <script>
+const RECEIPT_TYPE = { E: "즉시 신고", C: "사람 확인" };   // 접수번호의 글자. 예전 번호에는 없다
 const DECISION = { REPORT: ["즉시 신고", "!"], REVIEW: ["사람 확인", "?"], NORMAL: ["정상", "✓"] };
 const STATUS = { WAITING: "확인 대기", CONFIRMED: "접수 완료", DISMISSED: "오탐 처리", NORMAL: "처리 불필요", MERGED: "다른 알림에 묶임" };
 const ACTION = { DETECTED: "감지", CONFIRMED: "관리자 확인", DISMISSED: "오탐 처리", RECEIVED: "모의 접수",
@@ -298,7 +299,9 @@ function actions(e) {
     };
     area.append(h("h3", {}, "관리자 확인"), form, error);
   } else if (e.report) {
+    const type = e.receipt_no.split("-")[1];
     area.append(h("h3", {}, "모의 접수번호"), h("p", { className: "receipt" }, e.receipt_no),
+      RECEIPT_TYPE[type] ? h("p", { className: e.judgment.decision }, `${type} · ${RECEIPT_TYPE[type]}`) : "",
       h("ol", { className: "history" }, ...e.report.history.map(x => h("li", {},
         h("span", { className: "num sub" }, time(x.at)), h("b", {}, ACTION[x.action] ?? x.action),
         h("span", {}, [x.actor === "system" ? "" : x.actor, x.detail].filter(Boolean).join(" · "))))));
@@ -499,7 +502,7 @@ $("own").onsubmit = e => { e.preventDefault(); simulate(["A동-1층", "SD-0101",
 
 $("statsBtn").onclick = showStats;
 $("all").onchange = renderList;
-$("lookup").onsubmit = e => { e.preventDefault(); lookup($("receipt").value.trim()); };
+$("lookup").onsubmit = e => { e.preventDefault(); lookup($("receipt").value.trim().toUpperCase()); };
 $("detail").replaceChildren(h("p", { className: "empty" }, "왼쪽에서 이벤트를 고르면 판정 근거가 여기에 나옵니다."));
 (async function loop() {
   if (location.hash.startsWith("#119-")) await lookup(location.hash.slice(1));
