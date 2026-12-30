@@ -1,0 +1,65 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>테스트 결과서 - 모델 부분</title><style>body{background:#f3f6fa;color:#24364b;font:16px/1.8 sans-serif;margin:0}main{max-width:950px;margin:auto;padding:30px}section,header{background:white;border:1px solid #dce5ed;border-radius:12px;padding:25px;margin-bottom:18px}header{border-top:5px solid #28788a}h1,h2{line-height:1.4}h3{margin-top:22px}table{width:100%;border-collapse:collapse;margin:8px 0}td,th{padding:9px;border-bottom:1px solid #dce5ed;text-align:left}th{background:#edf4f7}.key{background:#eef5f8;padding:16px;border-left:4px solid #28788a;margin-top:12px}.bad{color:#b33b32;font-weight:bold}.good{color:#1f6f5c;font-weight:bold}small{color:#536477}@media print{button{display:none}body{background:white}section{break-inside:avoid}}
+body{word-break:keep-all;overflow-wrap:anywhere}th,td:first-child:not(:last-child){overflow-wrap:normal}th{white-space:nowrap}
+@page{size:A4;margin:16mm 14mm 18mm;@bottom-center{content:counter(page) " / " counter(pages);font:10pt sans-serif;color:#555}}
+@media print{body{background:#fff;font-size:10.5pt;line-height:1.6}main{max-width:none;padding:0}button{display:none}h2,h3{break-after:avoid}tr,table,p,.key{break-inside:avoid}section,header{padding:14px 20px}th,td{padding-top:5px;padding-bottom:5px}section{break-inside:auto}}
+</style>
+<main>
+<header><small>안전 감지 자동화 119 호출 서비스 | 1조 이대감 | 작성: 조예나 (2026-12-30)</small>
+<h1>테스트 결과서: 모델 부분</h1>
+<p>화재를 판정하는 센서 모델과 이미지 모델을 각각 시험하고, 두 모델을 연결한 팀 서버에서 통합 시험을 한 결과이다.</p>
+<button onclick="window.print()">인쇄 / PDF 저장</button></header>
+
+<section><h2>01. 결과 요약</h2>
+<table><tr><th>시험</th><th>결과</th><th>조건</th></tr><tr><td>센서 판정 (모델 + 기준값)</td><td>미탐 0건, 오탐 2건</td><td>7~8월 28,453건, 경보 25건</td></tr><tr><td>이미지 모델 용접 오탐</td><td>20.1% → 0%</td><td>학습에 쓰지 않은 용접 이미지 314건, 기준 0.15</td></tr><tr><td>이미지 모델 실내 화재 탐지율</td><td>95.3% → 94.0%</td><td>실내 위험 이미지 1,285건, 기준 0.15</td></tr><tr><td>통합 시험</td><td>22개 모두 통과</td><td>2026-12-30 팀 서버</td></tr><tr><td>알림이 화면에 뜰 때까지</td><td>가운데값 0.72초, 최대 2.22초</td><td>30건, 서버와 화면이 같은 PC</td></tr></table>
+<p>센서 판정에서 기준값만 써도 결과가 같아, 센서 모델이 더해 준 이득은 이 데이터로 확인하지 못하였다. 실제 화재와 겨울 데이터로도 확인하지 못하였다. 자세한 내용은 08에 있다.</p></section>
+
+<section><h2>02. 시험 대상과 판정 기준</h2>
+<table><tr><th>구분</th><th>센서 모델</th><th>이미지 모델</th></tr><tr><td>모델</td><td>XGBoost</td><td>YOLO26n (용접 이미지로 재학습)</td></tr><tr><td>입력</td><td>온도·연기 감지 센서 값에서 만든 6개</td><td>CCTV 이미지 1건</td></tr><tr><td>데이터</td><td>대전광역시 화재 센서 95,302건 (경보 162건, 2025년 2~8월)</td><td>D-Fire 21,527건 + Home fire 6,500건 = 28,027건</td></tr><tr><td>테스트 데이터</td><td>7~8월 28,453건 (경보 25건)</td><td>화재 이미지 테스트 5,606건, 용접 314건</td></tr><tr><td>파일</td><td>model/weights/sensor_model_xgb.json</td><td>model/weights/best.pt</td></tr></table>
+<h3>두 결과를 합친 판정</h3>
+<table><tr><th>판정</th><th>조건</th></tr><tr><td>즉시 신고</td><td>이미지 확신도 0.5 이상이고 센서도 이상</td></tr><tr><td>사람 확인</td><td>이미지 확신도 0.15 이상이거나 센서 이상 (즉시 신고가 아닌 경우), 또는 센서나 사진을 쓸 수 없음</td></tr><tr><td>정상</td><td>이미지 확신도 0.15 미만이고 센서도 정상</td></tr></table>
+<p>센서는 화재 확률 0.5 이상이거나, 연기 58.5% 이상 또는 온도 71.2°C 이상이면 이상으로 본다. 즉시 신고 판정도 관리자가 확인해야 접수되며, 접수는 모의이고 실제 119에는 연결하지 않는다.</p></section>
+
+<section><h2>03. 센서 모델 시험</h2>
+<h3>모델 선정 (2~6월 안에서 시간 순서로 2번 검증한 합계)</h3>
+<table><tr><th>모델</th><th>미탐</th><th>오탐</th></tr><tr><td>XGBoost</td><td>0건</td><td>3건</td></tr><tr><td>LightGBM (min_child_samples 2)</td><td>12건</td><td>2,695건</td></tr><tr><td>LightGBM (min_child_samples 20)</td><td>0건</td><td>9,781건</td></tr></table>
+<p>미탐이 가장 적고 그중 오탐도 가장 적은 XGBoost를 선택하였다.</p>
+<h3>기준값을 넣기 전과 후 (7~8월 테스트, 경보 25건)</h3>
+<table><tr><th>방법</th><th>찾음</th><th>미탐</th><th>오탐</th><th>재현율</th></tr><tr><td>센서 모델만</td><td>19건</td><td>6건</td><td>2건</td><td>76%</td></tr><tr><td>센서 모델 + 기준값 (현재 방식)</td><td>25건</td><td>0건</td><td>2건</td><td>100%</td></tr><tr><td>참고: 기준값만</td><td>25건</td><td>0건</td><td>2건</td><td>100%</td></tr></table>
+<p>모델이 놓친 6건은 값이 70~100으로 높았고 직전 값도 이미 높은 기록이었다. 이를 보완하려고 기준값을 더하였다. 기준값은 2~6월 데이터에서 미탐이 가장 적고 그중 오탐이 가장 적은 값으로 정했고, 7~8월은 시험에만 썼다.</p>
+<p>위 수치는 2~6월로 학습한 모델의 결과이다. 서버의 모델은 그 뒤 2~8월 전체로 다시 학습한 것이라 따로 측정하지 못하였다.</p>
+<h3>가상 값 시험</h3>
+<table><tr><th>시험</th><th>결과</th></tr><tr><td>입력 간격 1초, 5초, 1분, 10분</td><td>판정이 모두 같음</td></tr><tr><td>2월 온도 2,042건을 5·10·15·20도 낮춤</td><td>네 번 모두 오탐 0건 (연기 값은 시험하지 못함)</td></tr></table></section>
+
+<section><h2>04. 이미지 모델 시험</h2>
+<h3>1차 모델의 화재 이미지 테스트 (기준 0.25)</h3>
+<table><tr><th>구분</th><th>실내 (Home fire)</th><th>야외 (D-Fire)</th><th>전체</th></tr><tr><td>위험 이미지</td><td>1,285건</td><td>2,301건</td><td>3,586건</td></tr><tr><td>탐지율</td><td>92.5%</td><td>93.9%</td><td>93.4%</td></tr><tr><td>정상 이미지 오탐</td><td>1 / 15</td><td>44 / 2,005</td><td>45 / 2,020 (2.2%)</td></tr></table>
+<p>화면의 0.5%보다 작은 불꽃은 실내 탐지율이 74.8%로 낮다. 센서와 함께 판정해 보완한다.</p>
+<h3>용접 이미지로 재학습하기 전과 후</h3>
+<table><tr><th>기준</th><th>모델</th><th>실내 화재 탐지율</th><th>일반 정상 오탐</th><th>용접 오탐</th></tr><tr><td>0.15 (사람 확인)</td><td>1차</td><td>95.3% (놓침 60건)</td><td>4.5%</td><td>20.1% (63 / 314)</td></tr><tr><td>0.15 (사람 확인)</td><td>재학습</td><td>94.0% (놓침 77건)</td><td>3.1%</td><td>0% (0 / 314)</td></tr><tr><td>0.25 (같은 기준 비교)</td><td>1차</td><td>92.5%</td><td>2.2%</td><td>12.7%</td></tr><tr><td>0.25 (같은 기준 비교)</td><td>재학습</td><td>92.4%</td><td>1.9%</td><td>0%</td></tr><tr><td>0.5 (즉시 신고)</td><td>재학습</td><td>82.7%</td><td>0.5%</td><td>0%</td></tr></table>
+<p>용접 오탐이 없어져 재학습 모델을 최종 모델로 정하였다. 대신 기준 0.15에서 놓친 실내 화재 이미지는 60건에서 77건으로 늘었다.</p>
+<h3>최종 모델의 노을·조명 오탐 시험</h3>
+<table><tr><th>이미지</th><th>건수</th><th>오탐 (기준 0.15)</th><th>오탐 (기준 0.5)</th></tr><tr><td>노을 (대부분 야외)</td><td>40건</td><td>1건 (2.5%)</td><td>1건 (2.5%)</td></tr><tr><td>조명</td><td>10건</td><td>0건</td><td>0건</td></tr></table>
+<p>잘못 본 1건은 구름 낀 노을 하늘을 연기로 본 것이다 (확신도 0.54).</p></section>
+
+<section><h2>05. 통합 시험</h2>
+<p>임시 서버에서 16개를 먼저 시험해 문제를 고치고 6개를 더하였다. 2026-12-30에 팀 서버에서 22개를 모두 다시 시험하였다.</p>
+<table><tr><th>날짜</th><th>서버</th><th>통과</th><th>실패</th></tr><tr><td>12/24</td><td>임시 서버</td><td>7개</td><td>9개</td></tr><tr><td>12/28 (고치기 전)</td><td>임시 서버</td><td>10개</td><td>6개</td></tr><tr><td>12/28 (고친 뒤)</td><td>임시 서버</td><td>16개</td><td>0개</td></tr><tr><td>12/28 (6개 추가)</td><td>임시 서버</td><td>22개</td><td>0개</td></tr><tr><td>12/30</td><td>팀 서버</td><td>22개</td><td>0개</td></tr></table>
+<h3>팀 서버 결과 (12/30)</h3>
+<table><tr><th>구분</th><th>항목</th><th>통과</th><th>확인한 것</th></tr><tr><td>기본 상황</td><td>4개</td><td>4개</td><td>평소는 정상, 하나만 이상하면 사람 확인, 둘 다 이상하면 즉시 신고</td></tr><tr><td>반복 경보</td><td>3개</td><td>3개</td><td>5번 감지해도 알림 1건, 접수번호 1개</td></tr><tr><td>센서 고장·사진 누락</td><td>6개</td><td>6개</td><td>값이나 사진이 없거나 이상하면 남은 자료로 판정하고 사람 확인. 끊겼다가 돌아온 정상 값은 정상</td></tr><tr><td>위치 누락</td><td>3개</td><td>3개</td><td>위치 확인 필요로 표시하고 알림은 띄움</td></tr><tr><td>추가 상황</td><td>6개</td><td>6개</td><td>깨진 사진, 기준값 규칙, 두 구역 동시 화재 등</td></tr></table>
+<p>연기 59%는 센서 모델이 정상으로 보았지만 (확률 0.32) 기준값에 걸려 사람 확인으로 판정되었다. 화재 이미지와 평소 이미지는 한 건씩만 썼고, 화면의 버튼이 아니라 스크립트로 값을 보내 시험하였다. 항목별 결과는 docs/test/integration_test_1229.md에 있다.</p></section>
+
+<section><h2>06. 처리 시간</h2>
+<p>그래픽카드가 없는 팀 서버 PC (i7-4770)에서 2026-12-30에 측정하였다.</p>
+<table><tr><th>측정한 구간</th><th>건수</th><th>가운데값</th><th>최대</th></tr><tr><td>22개 시험 중 요청 → 판정·저장 → 응답</td><td>43건</td><td>0.07초</td><td>1.57초</td></tr><tr><td>따로 보낸 요청 → 판정·저장 → 응답</td><td>30건</td><td>0.21초</td><td>0.36초</td></tr><tr><td>요청 → 알림이 화면에 뜸</td><td>30건</td><td>0.72초</td><td>2.22초</td></tr></table>
+<p>화면에 뜨는 시간은 팀 서버와 같은 PC에서 같은 코드로 임시 서버를 켜고, 자동으로 연 시연 화면에서 측정하였다. 화면이 2초마다 새 알림을 확인하기 때문에 대부분의 시간은 다음 확인을 기다리는 시간이다. 서버와 화면이 같은 PC에 있어 네트워크 시간은 들어 있지 않다. 22개 시험 중 응답이 1.57초 걸린 한 건의 원인은 확인하지 않았다.</p></section>
+
+<section><h2>07. 발견한 문제와 처리</h2>
+<table><tr><th>문제</th><th>처리</th><th>결과</th></tr><tr><td>센서 모델이 높은 값의 경보 6건을 놓침</td><td>기준값 규칙 추가</td><td>미탐 6건 → 0건</td></tr><tr><td>용접 불꽃을 화재로 판정</td><td>용접 이미지를 정상으로 추가해 재학습</td><td>용접 오탐 20.1% → 0%</td></tr><tr><td>나올 수 없는 센서 값을 그대로 판정</td><td>연기 0~100%, 온도 -30~150°C를 벗어나면 센서 고장으로 처리</td><td>사람 확인으로 판정</td></tr><tr><td>같은 화재가 알림 5건으로 나뉨</td><td>같은 구역의 확인 대기 알림에 묶음</td><td>알림 1건</td></tr><tr><td>센서 값, 사진, 위치가 없으면 요청을 거절</td><td>남은 자료로 판정하고 확인이 필요하다고 표시</td><td>알림이 뜸</td></tr><tr><td>경광등을 켠 지게차를 불꽃으로 판정</td><td>아직 고치지 못함. 경광등 이미지를 정상으로 추가 학습할 계획</td><td>센서가 정상이면 사람 확인까지만 감</td></tr></table></section>
+
+<section><h2>08. 확인하지 못한 것</h2>
+<table><tr><th>항목</th><th>내용</th></tr><tr><td>실제 화재</td><td>센서 데이터의 정답은 실제 화재가 아니라 감지기의 경보 기록이다</td></tr><tr><td>센서 모델의 이득</td><td>기준값만 써도 결과가 같고, 테스트의 경보 상황이 2번뿐이라 결론을 내리기 어렵다</td></tr><tr><td>새 데이터</td><td>7~8월은 이전 실험에서 한 번 본 기간이라 완전히 새로운 데이터가 아니다</td></tr><tr><td>가을·겨울</td><td>9월~1월 센서 데이터가 없다. 온도를 낮춘 가상 시험만 하였다</td></tr><tr><td>공장 화재</td><td>공장 화재 이미지가 없어 공개 화재 이미지로 학습하였다</td></tr><tr><td>다른 용접 방식</td><td>용접 테스트는 한 작업장의 MIG 용접 영상 3개이다</td></tr><tr><td>야간 흑백 화재, 공장 실내 노을빛·경고등</td><td>시험하지 못하였다</td></tr><tr><td>실제 CCTV와 네트워크</td><td>실제 CCTV 연결과 다른 PC에서 볼 때의 시간은 측정하지 못하였다</td></tr></table></section>
+
+<section><h2>09. 용어와 근거 자료</h2>
+<table><tr><th>용어</th><th>뜻</th></tr><tr><td>미탐</td><td>찾아야 할 경보나 화재를 놓침</td></tr><tr><td>오탐</td><td>경보나 화재가 아닌데 이상으로 판정</td></tr><tr><td>재현율, 탐지율</td><td>찾아야 할 것 중 실제로 찾은 비율</td></tr><tr><td>확신도</td><td>이미지 모델이 화재라고 판단한 정도 (0~1)</td></tr><tr><td>가운데값</td><td>측정값을 크기 순서로 놓았을 때 가운데 값</td></tr></table>
+<p><small>근거: model/model_summary.md, model/sensor/sensor_model_comparison.html, model/image/image_model_result.html, model/image/sunset_fp_result.md, docs/test/integration_test_1229.md</small></p></section>
+</main></html>

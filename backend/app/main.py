@@ -23,6 +23,7 @@ from .predictors import load_models
 
 NO_PHOTO = "no-photo"            # 사진이 없는 감지의 image_file. 같은 이름의 파일은 만들지 않는다
 UNKNOWN_ZONE = "위치 모름"
+RECEIPT_TYPE = {"REPORT": "E", "REVIEW": "C"}   # 접수번호의 첫 글자. Emergency(즉시 신고), Check(사람 확인)
 IMAGE_TYPES = {"JPEG": (".jpg", "image/jpeg"), "PNG": (".png", "image/png")}
 
 EVENT_SQL = """
@@ -193,13 +194,14 @@ def merge_into_waiting(conn, event_id: int, zone_id: str, at: str) -> int:
     return alert_id
 
 
-def close_waiting(conn, event_id: int, status: str) -> None:
-    """확인 대기 중인 이벤트만 다음 상태로 바꾼다."""
+def close_waiting(conn, event_id: int, status: str):
+    """확인 대기 중인 이벤트만 다음 상태로 바꾸고, 바꾸기 전 이벤트를 돌려준다."""
     row = get_event(conn, event_id)
     if row["status"] != "WAITING":
         raise ApiError(409, "ALREADY_HANDLED",
                        f"이벤트 {event_id}는 확인 대기 상태가 아닙니다 (현재 {row['status']})")
     conn.execute("UPDATE events SET status = ? WHERE id = ?", (status, event_id))
+    return row
 
 
 EventId = Annotated[int, Path(ge=1, le=2**63 - 1)]
@@ -344,10 +346,11 @@ def create_app(data_dir: FilePath = config.DATA_DIR, model_dir: FilePath = confi
                       memo: Annotated[str | None, Body(max_length=500)] = None):
         at = now()
         with app.state.db.connect(write=True) as conn:
-            close_waiting(conn, event_id, "CONFIRMED")
-            prefix = f"119-{at:%Y%m%d}-"
-            count = conn.execute("SELECT COUNT(*) FROM reports WHERE receipt_no LIKE ?", (prefix + "%",)).fetchone()[0]
-            receipt_no = f"{prefix}{count + 1:04d}"
+            event = close_waiting(conn, event_id, "CONFIRMED")
+            # 뒷번호는 E와 C, 119로 시작하던 예전 번호까지 합쳐 하루 단위로 이어서 센다
+            count = conn.execute("SELECT COUNT(*) FROM reports WHERE receipt_no LIKE ?",
+                                 (f"%{at:%Y%m%d}-%",)).fetchone()[0]
+            receipt_no = f"{RECEIPT_TYPE[event['decision']]}-{at:%Y%m%d}-{count + 1:04d}"
             conn.execute("INSERT INTO reports VALUES (?, ?, 'RECEIVED', ?)", (receipt_no, event_id, at.isoformat()))
             add_history(conn, event_id, at.isoformat(), "CONFIRMED", operator, memo or "")
             add_history(conn, event_id, at.isoformat(), "RECEIVED", "system", "모의 119 접수")
